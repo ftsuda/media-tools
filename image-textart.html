@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TextArt — Texto sobre Imagem</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Bangers&family=Bebas+Neue&family=JetBrains+Mono:wght@400;500&family=Lobster&family=Oswald:wght@700&family=Outfit:wght@300;400;500;600&family=Pacifico&family=Roboto+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg:         #0c0c0e;
+  --surface:    #131316;
+  --surface-up: #1b1b21;
+  --border:     #25252d;
+  --border-hi:  #3a3a48;
+  --accent:     #4f9eff;
+  --accent-dim: rgba(79,158,255,.10);
+  --text:       #e2e2ec;
+  --muted:      #666677;
+  --success:    #34c77a;
+  --danger:     #ff4d6d;
+  --radius:     10px;
+  --sans:       'Outfit', system-ui, sans-serif;
+  --mono:       'JetBrains Mono', monospace;
+}
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; overflow: hidden; }
+
+.app { display: flex; height: 100vh; }
+
+/* ── Sidebar ── */
+.sidebar {
+  width: 272px; min-width: 272px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  overflow-y: auto; overflow-x: hidden;
+}
+.sidebar::-webkit-scrollbar { width: 4px; }
+.sidebar::-webkit-scrollbar-thumb { background: var(--border-hi); border-radius: 2px; }
+
+.sidebar-header {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 10px;
+  flex-shrink: 0;
+}
+.sidebar-header h1 { font-size: 16px; font-weight: 600; }
+.badge {
+  background: var(--accent); color: #000;
+  font-size: 9px; font-weight: 700;
+  padding: 2px 6px; border-radius: 4px; letter-spacing: .6px;
+}
+
+.section { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.section:last-child { border-bottom: none; }
+
+.section-title {
+  font-size: 10px; font-weight: 600; letter-spacing: .8px;
+  text-transform: uppercase; color: var(--muted); margin-bottom: 10px;
+}
+
+.crow { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; }
+.crow:last-child { margin-bottom: 0; }
+.crow label { font-size: 11px; color: var(--muted); min-width: 62px; flex-shrink: 0; }
+
+input[type="text"], input[type="number"], select, textarea {
+  background: var(--surface-up); border: 1px solid var(--border);
+  border-radius: 6px; color: var(--text); font-family: var(--sans);
+  font-size: 12px; padding: 5px 7px; width: 100%; outline: none;
+  transition: border-color .15s;
+}
+input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:focus {
+  border-color: var(--accent);
+}
+select { cursor: pointer; }
+textarea { resize: vertical; min-height: 52px; }
+
+input[type="color"] {
+  width: 32px; height: 28px; flex-shrink: 0;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface-up); cursor: pointer; padding: 2px;
+}
+input[type="range"] {
+  -webkit-appearance: none; appearance: none; flex: 1;
+  height: 4px; background: var(--border); border-radius: 2px; outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 13px; height: 13px;
+  background: var(--accent); border-radius: 50%; cursor: pointer;
+}
+.rval { font-family: var(--mono); font-size: 10px; color: var(--muted); min-width: 22px; text-align: right; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 6px 12px; border-radius: 7px; border: 1px solid var(--border);
+  background: var(--surface-up); color: var(--text); font-family: var(--sans);
+  font-size: 12px; font-weight: 500; cursor: pointer; transition: background .15s, border-color .15s;
+}
+.btn:hover { background: var(--border); border-color: var(--border-hi); }
+.btn:disabled { opacity: .4; cursor: not-allowed; pointer-events: none; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #000; }
+.btn.primary:hover { background: #70b5ff; }
+.btn.success { background: var(--success); border-color: var(--success); color: #000; }
+.btn.success:hover { background: #50d990; }
+.btn.danger { border-color: transparent; color: var(--danger); background: transparent; }
+.btn.danger:hover { background: rgba(255,77,109,.1); border-color: var(--danger); }
+.btn-row { display: flex; gap: 6px; }
+
+.tgl-group { display: flex; gap: 3px; }
+.tgl {
+  padding: 4px 9px; border-radius: 5px; border: 1px solid var(--border);
+  background: var(--surface-up); color: var(--muted); font-size: 12px;
+  cursor: pointer; font-weight: 600; transition: all .15s; user-select: none;
+}
+.tgl.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+.tgl.align { font-size: 14px; padding: 4px 7px; }
+
+/* Text list */
+.text-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.text-item {
+  padding: 7px 9px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface-up); cursor: pointer; display: flex; align-items: center;
+  gap: 8px; font-size: 12px; transition: border-color .15s;
+}
+.text-item:hover { border-color: var(--border-hi); }
+.text-item.sel { border-color: var(--accent); background: var(--accent-dim); }
+.text-item-label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.text-item-del { color: var(--muted); cursor: pointer; font-size: 15px; padding: 0 3px; border-radius: 3px; flex-shrink: 0; }
+.text-item-del:hover { color: var(--danger); }
+.empty-note { color: var(--muted); font-size: 11px; text-align: center; padding: 6px 0; }
+
+.kbd {
+  display: inline-block; background: var(--surface-up);
+  border: 1px solid var(--border); border-radius: 3px;
+  padding: 1px 5px; font-family: var(--mono); font-size: 10px;
+}
+
+/* ── Main ── */
+.main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+.canvas-area {
+  flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 20px;
+  background: repeating-conic-gradient(#14141a 0% 25%, #0c0c0e 0% 50%) 0 0 / 24px 24px;
+}
+
+.drop-zone {
+  width: 640px; height: 360px; max-width: 90vw;
+  border: 2px dashed var(--border); border-radius: var(--radius);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; color: var(--muted); cursor: pointer; transition: border-color .2s, background .2s;
+}
+.drop-zone:hover, .drop-zone.over { border-color: var(--accent); background: var(--accent-dim); }
+.drop-zone p { font-size: 15px; }
+.drop-zone small { font-size: 12px; opacity: .6; }
+
+#canvas {
+  display: none; max-width: 100%; max-height: 100%;
+  border-radius: 3px; box-shadow: 0 0 0 1px var(--border), 0 8px 32px rgba(0,0,0,.6);
+  touch-action: none;
+}
+
+/* ── Bottom bar ── */
+.bottom-bar {
+  padding: 10px 16px; background: var(--surface); border-top: 1px solid var(--border);
+  display: flex; align-items: center; gap: 14px; flex-shrink: 0;
+}
+.thumb-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 4px; }
+.thumb-wrap { border: 1px solid var(--border); border-radius: 5px; overflow: hidden; flex-shrink: 0; }
+#thumbnail { display: block; }
+.info { flex: 1; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- ── Sidebar ── -->
+<div class="sidebar">
+  <div class="sidebar-header">
+    <h1>TextArt</h1>
+    <span class="badge">WORDART</span>
+  </div>
+
+  <!-- Image -->
+  <div class="section">
+    <div class="section-title">Imagem</div>
+    <div class="btn-row">
+      <button class="btn primary" style="flex:1" onclick="document.getElementById('fi').click()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        Abrir Imagem
+      </button>
+      <input type="file" id="fi" accept="image/*" style="display:none">
+    </div>
+  </div>
+
+  <!-- Text list -->
+  <div class="section">
+    <div class="section-title">Camadas de Texto</div>
+    <div id="textList" class="text-list"></div>
+    <button class="btn" style="width:100%" id="addBtn" disabled onclick="addText()">+ Adicionar Texto</button>
+  </div>
+
+  <!-- Properties (hidden until a text is selected) -->
+  <div class="section" id="props" style="display:none">
+    <div class="section-title">Propriedades</div>
+
+    <div class="crow" style="margin-bottom:10px">
+      <textarea id="pText" placeholder="Digite o texto…" oninput="up('text',this.value)"></textarea>
+    </div>
+
+    <div class="crow">
+      <label>Fonte</label>
+      <select id="pFont" onchange="up('fontFamily',this.value)">
+        <optgroup label="Display / Impacto">
+          <option value="Impact">Impact</option>
+          <option value="Arial Black">Arial Black</option>
+          <option value="Anton">Anton</option>
+          <option value="Bebas Neue">Bebas Neue</option>
+          <option value="Bangers">Bangers</option>
+          <option value="Oswald">Oswald</option>
+        </optgroup>
+        <optgroup label="Manuscrito">
+          <option value="Lobster">Lobster</option>
+          <option value="Pacifico">Pacifico</option>
+          <option value="Comic Sans MS">Comic Sans MS</option>
+        </optgroup>
+        <optgroup label="Serifa">
+          <option value="Georgia">Georgia</option>
+          <option value="Times New Roman">Times New Roman</option>
+        </optgroup>
+        <optgroup label="Sans-serif">
+          <option value="Arial">Arial</option>
+          <option value="Outfit">Outfit</option>
+        </optgroup>
+        <optgroup label="Monoespaçada">
+          <option value="Roboto Mono">Roboto Mono</option>
+          <option value="JetBrains Mono">JetBrains Mono</option>
+          <option value="Courier New">Courier New</option>
+        </optgroup>
+      </select>
+    </div>
+
+    <div class="crow">
+      <label>Estilo</label>
+      <div class="tgl-group">
+        <button class="tgl" id="tBold"   onclick="tog('bold','tBold')"><b>B</b></button>
+        <button class="tgl" id="tItalic" onclick="tog('italic','tItalic')"><i>I</i></button>
+      </div>
+      <div class="tgl-group" style="margin-left:6px">
+        <button class="tgl align" id="aL" onclick="setAlign('left')"   title="Esquerda">&#9664;</button>
+        <button class="tgl align on" id="aC" onclick="setAlign('center')" title="Centro">&#9632;</button>
+        <button class="tgl align" id="aR" onclick="setAlign('right')"  title="Direita">&#9654;</button>
+      </div>
+    </div>
+
+    <div class="crow">
+      <label>Tamanho</label>
+      <input type="range" id="pSize" min="8" max="400" value="72"
+             oninput="upN('fontSize',this.value);document.getElementById('vSize').textContent=this.value">
+      <span class="rval" id="vSize">72</span>
+    </div>
+
+    <div class="crow">
+      <label>Cor texto</label>
+      <input type="color" id="pFill" value="#ffffff" oninput="up('fillColor',this.value);document.getElementById('pFillHex').value=this.value">
+      <input type="text" id="pFillHex" value="#ffffff" maxlength="7"
+             style="width:70px;font-family:var(--mono);font-size:11px"
+             oninput="syncHex('pFill','fillColor',this.value)">
+    </div>
+
+    <div class="crow">
+      <label>Contorno</label>
+      <input type="color" id="pStroke" value="#000000" oninput="up('strokeColor',this.value);document.getElementById('pStrokeHex').value=this.value">
+      <input type="text" id="pStrokeHex" value="#000000" maxlength="7"
+             style="width:70px;font-family:var(--mono);font-size:11px"
+             oninput="syncHex('pStroke','strokeColor',this.value)">
+    </div>
+
+    <div class="crow">
+      <label>Espessura</label>
+      <input type="range" id="pSW" min="0" max="24" value="4"
+             oninput="upN('strokeWidth',this.value);document.getElementById('vSW').textContent=this.value">
+      <span class="rval" id="vSW">4</span>
+    </div>
+
+    <div class="crow">
+      <label>Sombra cor</label>
+      <input type="color" id="pShadow" value="#000000" oninput="up('shadowColor',this.value)">
+      <input type="range" id="pSB" min="0" max="40" value="8" title="Desfoque da sombra"
+             oninput="upN('shadowBlur',this.value);document.getElementById('vSB').textContent=this.value" style="flex:1">
+      <span class="rval" id="vSB">8</span>
+    </div>
+
+    <div class="crow">
+      <label>Sombra dX/dY</label>
+      <input type="number" id="pSX" value="2" min="-40" max="40" style="width:52px"
+             oninput="upN('shadowOffsetX',this.value)">
+      <input type="number" id="pSY" value="2" min="-40" max="40" style="width:52px"
+             oninput="upN('shadowOffsetY',this.value)">
+    </div>
+
+    <div style="margin-top:10px">
+      <button class="btn danger" style="width:100%" onclick="delSelected()">Remover Texto</button>
+    </div>
+  </div>
+
+  <!-- Export -->
+  <div class="section">
+    <div class="section-title">Exportar</div>
+    <div class="btn-row">
+      <button class="btn success" style="flex:1" onclick="save('png')">PNG</button>
+      <button class="btn success" style="flex:1" onclick="save('jpeg')">JPG</button>
+    </div>
+  </div>
+
+  <!-- Hints -->
+  <div class="section" style="color:var(--muted);font-size:11px;line-height:1.9">
+    <kbd class="kbd">Drag</kbd> mover &nbsp;
+    <kbd class="kbd">Handle ■</kbd> redimensionar<br>
+    <kbd class="kbd">Duplo clique</kbd> novo texto no local<br>
+    <kbd class="kbd">Setas</kbd> ajuste fino &nbsp;
+    <kbd class="kbd">Del</kbd> remover<br>
+    <kbd class="kbd">Esc</kbd> deselecionar
+  </div>
+</div>
+
+<!-- ── Main ── -->
+<div class="main">
+  <div class="canvas-area" id="ca">
+    <div class="drop-zone" id="dz">
+      <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".4">
+        <rect x="3" y="3" width="18" height="18" rx="2"/>
+        <circle cx="8.5" cy="8.5" r="1.5"/>
+        <polyline points="21 15 16 10 5 21"/>
+      </svg>
+      <p>Arraste uma imagem aqui</p>
+      <small>ou clique para selecionar</small>
+    </div>
+    <canvas id="canvas"></canvas>
+  </div>
+
+  <div class="bottom-bar">
+    <div>
+      <div class="thumb-label">Prévia thumbnail</div>
+      <div class="thumb-wrap">
+        <canvas id="thumbnail" width="288" height="162" style="width:144px;height:81px"></canvas>
+      </div>
+    </div>
+    <div class="info" id="info">Nenhuma imagem carregada</div>
+    <button class="btn" id="resetBtn" style="display:none" onclick="resetAll()">Nova imagem</button>
+  </div>
+</div>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────────────
+let img = null;
+let objs = [];      // text objects
+let sel = -1;       // selected index
+let drag = false, dragOx = 0, dragOy = 0;
+let resz = false, rszFont0 = 0, rszDist0 = 0;
+
+const canvas = document.getElementById('canvas');
+const ctx    = canvas.getContext('2d');
+const thumb  = document.getElementById('thumbnail');
+const tctx   = thumb.getContext('2d');
+const dz     = document.getElementById('dz');
+
+const PAD  = 8;   // selection padding
+const HSZ  = 12;  // handle size
+
+// ── Image loading ──────────────────────────────────────────
+document.getElementById('fi').addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
+
+dz.addEventListener('click', () => document.getElementById('fi').click());
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('over'); tryLoad(e.dataTransfer.files[0]); });
+
+document.getElementById('ca').addEventListener('dragover', e => e.preventDefault());
+document.getElementById('ca').addEventListener('drop', e => { e.preventDefault(); tryLoad(e.dataTransfer.files[0]); });
+
+function tryLoad(f) { if (f && f.type.startsWith('image/')) loadFile(f); }
+
+function loadFile(file) {
+  const url = URL.createObjectURL(file);
+  const im = new Image();
+  im.onload = () => {
+    img = im;
+    const maxW = 1280, maxH = 720;
+    let w = im.naturalWidth, h = im.naturalHeight;
+    if (w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
+    if (h > maxH) { w = Math.round(w * maxH / h); h = maxH; }
+    canvas.width = w; canvas.height = h;
+
+    // Resize thumbnail proportionally (fit 288 wide)
+    const tw = 288, th = Math.round(288 * h / w);
+    thumb.width = tw; thumb.height = th;
+    thumb.style.width  = (tw / 2) + 'px';
+    thumb.style.height = (th / 2) + 'px';
+
+    dz.style.display    = 'none';
+    canvas.style.display = 'block';
+    document.getElementById('addBtn').disabled = false;
+    document.getElementById('resetBtn').style.display = '';
+    document.getElementById('info').textContent =
+      `${im.naturalWidth}×${im.naturalHeight}px  →  canvas ${w}×${h}px`;
+    render();
+    URL.revokeObjectURL(url);
+  };
+  im.src = url;
+}
+
+function resetAll() {
+  img = null; objs = []; sel = -1;
+  canvas.style.display = 'none';
+  dz.style.display = 'flex';
+  document.getElementById('addBtn').disabled = true;
+  document.getElementById('resetBtn').style.display = 'none';
+  document.getElementById('info').textContent = 'Nenhuma imagem carregada';
+  document.getElementById('props').style.display = 'none';
+  renderList();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  tctx.clearRect(0, 0, thumb.width, thumb.height);
+}
+
+// ── Text object factory ────────────────────────────────────
+function makeObj(x, y) {
+  return {
+    x: x ?? Math.round((canvas.width  || 640) / 2),
+    y: y ?? Math.round((canvas.height || 360) / 2),
+    text: 'TEXTO',
+    fontFamily: 'Impact',
+    fontSize: Math.max(32, Math.round((canvas.height || 360) * 0.13)),
+    bold: false, italic: false,
+    fillColor: '#ffffff',
+    strokeColor: '#000000', strokeWidth: 4,
+    shadowColor: '#000000', shadowBlur: 8, shadowOffsetX: 2, shadowOffsetY: 2,
+    align: 'center',
+  };
+}
+
+function addText(x, y) {
+  objs.push(makeObj(x, y));
+  sel = objs.length - 1;
+  renderList(); syncControls();
+  document.getElementById('props').style.display = '';
+  render();
+}
+
+function delSelected() {
+  if (sel < 0) return;
+  objs.splice(sel, 1);
+  sel = objs.length ? Math.min(sel, objs.length - 1) : -1;
+  renderList();
+  if (sel >= 0) syncControls();
+  else document.getElementById('props').style.display = 'none';
+  render();
+}
+
+function selectObj(i) {
+  sel = i;
+  syncControls();
+  document.getElementById('props').style.display = sel >= 0 ? '' : 'none';
+  renderList(); render();
+}
+
+// ── Text list ──────────────────────────────────────────────
+function renderList() {
+  const el = document.getElementById('textList');
+  el.innerHTML = '';
+  if (!objs.length) {
+    el.innerHTML = '<div class="empty-note">Nenhum texto adicionado</div>';
+    return;
+  }
+  objs.forEach((t, i) => {
+    const d = document.createElement('div');
+    d.className = 'text-item' + (i === sel ? ' sel' : '');
+    d.innerHTML =
+      `<span class="text-item-label" style="font-family:'${t.fontFamily}'">${esc(t.text.slice(0,28) || '(vazio)')}</span>` +
+      `<span class="text-item-del" data-i="${i}">&#xd7;</span>`;
+    d.addEventListener('click', e => {
+      const btn = e.target.closest('[data-i]');
+      if (btn) {
+        const idx = +btn.dataset.i;
+        objs.splice(idx, 1);
+        if (sel === idx) sel = -1;
+        else if (sel > idx) sel--;
+        renderList();
+        if (sel >= 0) syncControls();
+        else document.getElementById('props').style.display = 'none';
+        render();
+      } else { selectObj(i); }
+    });
+    el.appendChild(d);
+  });
+}
+
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ── Controls ───────────────────────────────────────────────
+function syncControls() {
+  if (sel < 0) return;
+  const t = objs[sel];
+  document.getElementById('pText').value     = t.text;
+  document.getElementById('pFont').value     = t.fontFamily;
+  document.getElementById('pSize').value     = t.fontSize;
+  document.getElementById('vSize').textContent = t.fontSize;
+  document.getElementById('pFill').value     = t.fillColor;
+  document.getElementById('pFillHex').value  = t.fillColor;
+  document.getElementById('pStroke').value   = t.strokeColor;
+  document.getElementById('pStrokeHex').value = t.strokeColor;
+  document.getElementById('pSW').value       = t.strokeWidth;
+  document.getElementById('vSW').textContent = t.strokeWidth;
+  document.getElementById('pShadow').value   = t.shadowColor;
+  document.getElementById('pSB').value       = t.shadowBlur;
+  document.getElementById('vSB').textContent = t.shadowBlur;
+  document.getElementById('pSX').value       = t.shadowOffsetX;
+  document.getElementById('pSY').value       = t.shadowOffsetY;
+  document.getElementById('tBold').classList.toggle('on',   t.bold);
+  document.getElementById('tItalic').classList.toggle('on', t.italic);
+  ['L','C','R'].forEach(a => document.getElementById('a'+a).classList.remove('on'));
+  document.getElementById({left:'aL',center:'aC',right:'aR'}[t.align]).classList.add('on');
+}
+
+function up(k, v)  { if (sel < 0) return; objs[sel][k] = v; if (k==='text') renderList(); render(); }
+function upN(k, v) { if (sel < 0) return; objs[sel][k] = parseFloat(v) || 0; render(); }
+
+function tog(prop, btnId) {
+  if (sel < 0) return;
+  objs[sel][prop] = !objs[sel][prop];
+  document.getElementById(btnId).classList.toggle('on', objs[sel][prop]);
+  render();
+}
+
+function setAlign(a) {
+  if (sel < 0) return;
+  objs[sel].align = a;
+  ['aL','aC','aR'].forEach(id => document.getElementById(id).classList.remove('on'));
+  document.getElementById({left:'aL',center:'aC',right:'aR'}[a]).classList.add('on');
+  render();
+}
+
+function syncHex(pickerEl, prop, hex) {
+  if (/^#[0-9a-fA-F]{6}$/.test(hex)) {
+    document.getElementById(pickerEl).value = hex;
+    up(prop, hex);
+  }
+}
+
+// ── Rendering ──────────────────────────────────────────────
+function fontStr(t) {
+  return `${t.italic ? 'italic ' : ''}${t.bold ? 'bold ' : ''}${t.fontSize}px "${t.fontFamily}"`;
+}
+
+function metrics(t) {
+  ctx.font = fontStr(t);
+  const lines = t.text.split('\n');
+  const lineH = t.fontSize * 1.3;
+  let maxW = 0;
+  lines.forEach(l => { maxW = Math.max(maxW, ctx.measureText(l).width); });
+  const totalH = lines.length * lineH;
+  let lx = t.align === 'center' ? t.x - maxW / 2
+          : t.align === 'right'  ? t.x - maxW
+          : t.x;
+  return { lines, x: lx, y: t.y - totalH / 2, w: maxW, h: totalH, lineH };
+}
+
+function drawLines(c, t, mode) {
+  const lines = t.text.split('\n');
+  const lineH = t.fontSize * 1.3;
+  const startY = t.y - (lines.length * lineH) / 2 + lineH / 2;
+  lines.forEach((line, i) => {
+    const ly = startY + i * lineH;
+    if (mode === 'stroke') c.strokeText(line, t.x, ly);
+    else c.fillText(line, t.x, ly);
+  });
+}
+
+function handleRect(t) {
+  const m = metrics(t);
+  return { x: m.x + m.w + PAD - HSZ/2, y: m.y + m.h + PAD - HSZ/2, s: HSZ };
+}
+
+function drawObj(c, t, selected) {
+  c.save();
+  c.font = fontStr(t);
+  c.textAlign    = t.align;
+  c.textBaseline = 'middle';
+
+  // Stroke pass (carries shadow)
+  if (t.strokeWidth > 0) {
+    c.shadowColor   = t.shadowColor;
+    c.shadowBlur    = t.shadowBlur;
+    c.shadowOffsetX = t.shadowOffsetX;
+    c.shadowOffsetY = t.shadowOffsetY;
+    c.strokeStyle   = t.strokeColor;
+    c.lineWidth     = t.strokeWidth * 2;
+    c.lineJoin      = 'round';
+    drawLines(c, t, 'stroke');
+    // Clear shadow for fill
+    c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetX = 0; c.shadowOffsetY = 0;
+  } else {
+    // No stroke: put shadow on fill
+    c.shadowColor   = t.shadowColor;
+    c.shadowBlur    = t.shadowBlur;
+    c.shadowOffsetX = t.shadowOffsetX;
+    c.shadowOffsetY = t.shadowOffsetY;
+  }
+
+  c.fillStyle = t.fillColor;
+  drawLines(c, t, 'fill');
+  c.restore();
+
+  if (!selected) return;
+
+  // Selection box
+  const m = metrics(t);
+  c.save();
+  c.strokeStyle = '#4f9eff'; c.lineWidth = 1.5;
+  c.setLineDash([5, 3]);
+  c.strokeRect(m.x - PAD, m.y - PAD, m.w + PAD*2, m.h + PAD*2);
+  c.setLineDash([]);
+
+  // Resize handle (bottom-right corner)
+  const hr = handleRect(t);
+  c.fillStyle   = '#4f9eff';
+  c.strokeStyle = '#fff'; c.lineWidth = 1;
+  c.fillRect(hr.x, hr.y, hr.s, hr.s);
+  c.strokeRect(hr.x, hr.y, hr.s, hr.s);
+
+  // Center anchor dot
+  c.beginPath(); c.arc(t.x, t.y, 3, 0, Math.PI*2);
+  c.fillStyle = 'rgba(79,158,255,.6)'; c.fill();
+  c.restore();
+}
+
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (img) ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  objs.forEach((t, i) => drawObj(ctx, t, i === sel));
+  // Thumbnail
+  tctx.clearRect(0, 0, thumb.width, thumb.height);
+  tctx.drawImage(canvas, 0, 0, thumb.width, thumb.height);
+}
+
+// ── Canvas interaction ─────────────────────────────────────
+function canvasPos(e) {
+  const r = canvas.getBoundingClientRect();
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  return {
+    x: (clientX - r.left) * (canvas.width  / r.width),
+    y: (clientY - r.top)  * (canvas.height / r.height)
+  };
+}
+
+function hitObj(px, py) {
+  for (let i = objs.length - 1; i >= 0; i--) {
+    const m = metrics(objs[i]);
+    if (px >= m.x - PAD && px <= m.x + m.w + PAD &&
+        py >= m.y - PAD && py <= m.y + m.h + PAD) return i;
+  }
+  return -1;
+}
+
+function hitHandle(px, py) {
+  if (sel < 0) return false;
+  const hr = handleRect(objs[sel]);
+  return px >= hr.x && px <= hr.x + hr.s && py >= hr.y && py <= hr.y + hr.s;
+}
+
+function onDown(e) {
+  e.preventDefault();
+  const p = canvasPos(e);
+
+  if (hitHandle(p.x, p.y)) {
+    resz = true;
+    rszFont0 = objs[sel].fontSize;
+    rszDist0 = Math.hypot(p.x - objs[sel].x, p.y - objs[sel].y);
+    return;
+  }
+
+  const hit = hitObj(p.x, p.y);
+  if (hit >= 0) {
+    sel = hit; drag = true;
+    dragOx = p.x - objs[hit].x;
+    dragOy = p.y - objs[hit].y;
+    syncControls();
+    document.getElementById('props').style.display = '';
+    renderList(); render();
+  } else {
+    sel = -1; drag = false;
+    document.getElementById('props').style.display = 'none';
+    renderList(); render();
+  }
+}
+
+function onMove(e) {
+  e.preventDefault();
+  const p = canvasPos(e);
+
+  if (drag && sel >= 0) {
+    objs[sel].x = Math.round(p.x - dragOx);
+    objs[sel].y = Math.round(p.y - dragOy);
+    render(); return;
+  }
+
+  if (resz && sel >= 0) {
+    const d = Math.hypot(p.x - objs[sel].x, p.y - objs[sel].y);
+    if (rszDist0 > 0) {
+      const ns = Math.round(rszFont0 * (d / rszDist0));
+      objs[sel].fontSize = Math.max(8, Math.min(400, ns));
+      document.getElementById('pSize').value = objs[sel].fontSize;
+      document.getElementById('vSize').textContent = objs[sel].fontSize;
+      render();
+    }
+    return;
+  }
+
+  // Cursor hint
+  if (hitHandle(p.x, p.y)) canvas.style.cursor = 'nwse-resize';
+  else if (hitObj(p.x, p.y) >= 0) canvas.style.cursor = 'move';
+  else canvas.style.cursor = 'crosshair';
+}
+
+function onUp(e) { drag = false; resz = false; }
+
+canvas.addEventListener('mousedown',  onDown);
+canvas.addEventListener('mousemove',  onMove);
+canvas.addEventListener('mouseup',    onUp);
+canvas.addEventListener('mouseleave', onUp);
+canvas.addEventListener('touchstart', onDown, { passive: false });
+canvas.addEventListener('touchmove',  onMove, { passive: false });
+canvas.addEventListener('touchend',   onUp);
+
+canvas.addEventListener('dblclick', e => {
+  if (!img) return;
+  const p = canvasPos(e);
+  addText(Math.round(p.x), Math.round(p.y));
+});
+
+// ── Keyboard ───────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (e.key === 'Delete' || e.key === 'Backspace') { delSelected(); return; }
+  if (e.key === 'Escape') { sel = -1; document.getElementById('props').style.display = 'none'; renderList(); render(); return; }
+  const step = e.shiftKey ? 10 : 1;
+  if (e.key === 'ArrowUp')    { nudge(0, -step); e.preventDefault(); }
+  if (e.key === 'ArrowDown')  { nudge(0,  step); e.preventDefault(); }
+  if (e.key === 'ArrowLeft')  { nudge(-step, 0); e.preventDefault(); }
+  if (e.key === 'ArrowRight') { nudge( step, 0); e.preventDefault(); }
+});
+
+function nudge(dx, dy) {
+  if (sel < 0) return;
+  objs[sel].x += dx; objs[sel].y += dy;
+  render();
+}
+
+// ── Export ─────────────────────────────────────────────────
+function save(fmt) {
+  if (!img) return;
+  const prev = sel; sel = -1; render();
+  const mime = fmt === 'jpeg' ? 'image/jpeg' : 'image/png';
+  const a = document.createElement('a');
+  a.download = `textart.${fmt}`;
+  a.href = canvas.toDataURL(mime, 0.95);
+  a.click();
+  sel = prev; render();
+}
+
+// ── Init ───────────────────────────────────────────────────
+renderList();
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Frame Extractor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:          #0c0c0e;
+      --surface:     #131316;
+      --surface-up:  #1b1b21;
+      --border:      #25252d;
+      --border-hi:   #3a3a48;
+      --accent:      #4f9eff;
+      --accent-dim:  rgba(79,158,255,.10);
+      --accent-glow: rgba(79,158,255,.28);
+      --text:        #e2e2ec;
+      --text-muted:  #666677;
+      --text-dim:    #3a3a4a;
+      --success:     #34c77a;
+      --success-dim: rgba(52,199,122,.10);
+      --mono:        'JetBrains Mono','Fira Mono',monospace;
+      --sans:        'Outfit',system-ui,sans-serif;
+      --radius:      10px;
+    }
+    html,body { height:100%; background:var(--bg); color:var(--text); font-family:var(--sans); font-size:15px; line-height:1.6; -webkit-font-smoothing:antialiased; }
+    ::-webkit-scrollbar { width:5px; }
+    ::-webkit-scrollbar-track { background:transparent; }
+    ::-webkit-scrollbar-thumb { background:var(--border-hi); border-radius:3px; }
+
+    /* Layout */
+    .app { max-width:860px; margin:0 auto; padding:2rem 1.5rem 5rem; }
+
+    /* Header */
+    header { display:flex; align-items:center; gap:12px; margin-bottom:2.5rem; padding-bottom:1.25rem; border-bottom:1px solid var(--border); }
+    .logo-mark { width:32px; height:32px; background:var(--accent-dim); border:1px solid rgba(79,158,255,.25); border-radius:8px; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+    .logo-text  { font-family:var(--mono); font-size:13px; font-weight:500; color:var(--accent); letter-spacing:.06em; }
+    .logo-sub   { font-size:13px; color:var(--text-muted); font-weight:300; }
+    .local-badge { margin-left:auto; font-family:var(--mono); font-size:11px; color:var(--success); background:var(--success-dim); border:1px solid rgba(52,199,122,.20); padding:3px 11px; border-radius:20px; white-space:nowrap; }
+
+    /* Banner protocolo */
+    .proto-banner { display:none; background:#1e1608; border:1px solid #5a3d0a; border-radius:var(--radius); padding:14px 18px; margin-bottom:1.5rem; }
+    .proto-banner p { font-size:13px; line-height:1.8; color:#c99a3a; margin:0 0 8px; }
+    .proto-banner p:last-child { margin:0; }
+    .proto-banner strong { color:#f0b840; font-weight:500; }
+    .proto-banner code { font-family:var(--mono); font-size:12px; background:rgba(240,184,64,.12); color:#f0b840; padding:2px 7px; border-radius:4px; }
+
+    /* Drop zone */
+    .drop-zone { border:1.5px dashed var(--border-hi); border-radius:14px; padding:3.5rem 2rem; text-align:center; cursor:pointer; transition:border-color .2s,background .2s; position:relative; overflow:hidden; }
+    .drop-zone::before { content:''; position:absolute; inset:0; background:radial-gradient(ellipse at 50% -20%,rgba(79,158,255,.06) 0%,transparent 65%); pointer-events:none; }
+    .drop-zone:hover,.drop-zone.drag-over { border-color:var(--accent); background:var(--accent-dim); }
+    .dz-icon { width:52px; height:52px; margin:0 auto 1.25rem; background:var(--surface-up); border:1px solid var(--border-hi); border-radius:12px; display:flex; align-items:center; justify-content:center; }
+    .dz-title { font-size:17px; font-weight:500; margin-bottom:6px; }
+    .dz-sub   { font-size:13px; color:var(--text-muted); font-weight:300; }
+    .formats  { display:flex; gap:8px; justify-content:center; margin-top:1.5rem; flex-wrap:wrap; }
+    .fmt      { font-family:var(--mono); font-size:11px; color:var(--text-dim); background:var(--surface); border:1px solid var(--border); padding:3px 10px; border-radius:4px; }
+
+    /* Config panel */
+    .config-panel { display:none; margin-top:1.5rem; }
+    .file-info { display:flex; align-items:center; gap:12px; padding:12px 16px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); margin-bottom:1.25rem; }
+    .fi-icon  { width:34px; height:34px; background:var(--accent-dim); border-radius:7px; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+    .fi-name  { font-size:14px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:380px; }
+    .fi-meta  { font-family:var(--mono); font-size:11px; color:var(--text-muted); margin-top:2px; }
+    .fi-change { margin-left:auto; font-size:12px; color:var(--text-muted); background:none; border:none; font-family:var(--sans); cursor:pointer; padding:4px 8px; border-radius:5px; transition:color .15s; }
+    .fi-change:hover { color:var(--text); }
+
+    /* ── Player ─────────────────────────────── */
+    .player-wrap { border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; margin-bottom:1.25rem; background:#000; }
+    .player-video-area { position:relative; width:100%; aspect-ratio:16/9; background:#000; cursor:pointer; overflow:hidden; }
+    .player-video-area video { width:100%; height:100%; object-fit:contain; display:block; }
+    .player-seek-row { padding:0; background:#080809; line-height:0; }
+    #player-seek {
+      -webkit-appearance:none; width:100%; height:5px;
+      background:var(--border-hi); border-radius:0; outline:none;
+      cursor:pointer; display:block; margin:0; transition:height .12s;
+    }
+    #player-seek:hover { height:7px; }
+    #player-seek::-webkit-slider-thumb {
+      -webkit-appearance:none; width:16px; height:16px;
+      background:var(--accent); border-radius:50%;
+      cursor:pointer; box-shadow:0 0 0 3px var(--accent-glow);
+    }
+    .player-bar { display:flex; align-items:center; gap:10px; padding:10px 14px; background:var(--surface); border-top:1px solid var(--border); }
+    .player-btn { width:30px; height:30px; display:flex; align-items:center; justify-content:center; background:var(--surface-up); border:1px solid var(--border-hi); border-radius:50%; cursor:pointer; color:var(--text); flex-shrink:0; transition:background .15s; padding:0; }
+    .player-btn:hover { background:var(--border-hi); }
+    .player-btn:disabled { opacity:.4; cursor:not-allowed; }
+    .player-time-disp { font-family:var(--mono); font-size:12px; color:var(--text-muted); white-space:nowrap; user-select:none; }
+    .player-sep { width:1px; height:18px; background:var(--border); margin:0 4px; flex-shrink:0; }
+    .btn-capture-manual {
+      display:flex; align-items:center; gap:7px;
+      font-family:var(--sans); font-size:13px; font-weight:500;
+      padding:7px 18px; background:var(--accent); color:#fff;
+      border:none; border-radius:7px; cursor:pointer; flex-shrink:0;
+      transition:filter .15s,transform .1s,background .15s;
+    }
+    .btn-capture-manual:hover  { filter:brightness(1.1); }
+    .btn-capture-manual:active { transform:scale(.98); }
+    .btn-capture-manual.captured { background:var(--success) !important; filter:none; }
+    .btn-capture-manual:disabled { opacity:.4; cursor:not-allowed; filter:none; transform:none; }
+
+    /* Config grid */
+    .cfg-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:1.25rem; }
+    @media(max-width:540px){ .cfg-grid { grid-template-columns:1fr; } }
+    .cfg-row { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px; }
+    .cfg-label { display:flex; justify-content:space-between; font-size:12px; color:var(--text-muted); margin-bottom:11px; }
+    .cfg-val { font-family:var(--mono); font-size:12px; color:var(--accent); }
+    input[type="range"] { -webkit-appearance:none; width:100%; height:3px; background:var(--border-hi); border-radius:2px; outline:none; cursor:pointer; }
+    input[type="range"]::-webkit-slider-thumb { -webkit-appearance:none; width:16px; height:16px; background:var(--accent); border-radius:50%; box-shadow:0 0 0 3px var(--accent-glow); }
+    select { width:100%; padding:8px 10px; background:var(--surface-up); border:1px solid var(--border-hi); border-radius:7px; color:var(--text); font-family:var(--sans); font-size:13px; outline:none; cursor:pointer; appearance:none; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23666677' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 10px center; padding-right:28px; }
+    select:focus { border-color:var(--accent); }
+    .btn-extract { width:100%; padding:13px; background:var(--accent); color:#fff; border:none; border-radius:var(--radius); font-family:var(--sans); font-size:15px; font-weight:500; cursor:pointer; transition:filter .15s,transform .1s; }
+    .btn-extract:hover  { filter:brightness(1.12); }
+    .btn-extract:active { transform:scale(.99); }
+    .btn-extract:disabled { opacity:.4; cursor:not-allowed; filter:none; transform:none; }
+
+    /* Progress */
+    .progress-section { display:none; margin-top:1.5rem; }
+    .prog-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+    .prog-label  { font-size:13px; color:var(--text-muted); }
+    .prog-count  { font-family:var(--mono); font-size:12px; color:var(--accent); }
+    .prog-track  { height:3px; background:var(--border); border-radius:2px; overflow:hidden; }
+    .prog-fill   { height:100%; background:var(--accent); border-radius:2px; transition:width .25s ease; box-shadow:0 0 10px var(--accent-glow); }
+    .ph-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:8px; margin-top:1.25rem; }
+    .ph-card { aspect-ratio:16/9; background:var(--surface); border:1px solid var(--border); border-radius:8px; overflow:hidden; position:relative; }
+    .ph-card.loading::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg,transparent 0%,rgba(79,158,255,.07) 50%,transparent 100%); animation:shimmer 1.3s infinite; }
+    .ph-card img { width:100%; height:100%; object-fit:cover; display:block; }
+    @keyframes shimmer { 0%{transform:translateX(-100%)} 100%{transform:translateX(100%)} }
+
+    /* Frames */
+    .frames-section { display:none; margin-top:1.5rem; }
+    .frames-header  { display:flex; align-items:center; justify-content:space-between; margin-bottom:1rem; flex-wrap:wrap; gap:8px; }
+    .frames-title   { font-size:13px; color:var(--text-muted); }
+    .frames-actions { display:flex; gap:8px; }
+    .btn-sm { font-family:var(--sans); font-size:13px; font-weight:400; padding:7px 16px; border-radius:7px; border:1px solid var(--border-hi); background:var(--surface); color:var(--text-muted); cursor:pointer; transition:all .15s; }
+    .btn-sm:hover   { color:var(--text); background:var(--surface-up); }
+    .btn-sm.primary { background:var(--accent); color:#fff; border-color:transparent; }
+    .btn-sm.primary:hover    { filter:brightness(1.1); }
+    .btn-sm.primary:disabled { opacity:.35; cursor:not-allowed; filter:none; }
+    .frames-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(165px,1fr)); gap:10px; }
+    .frame-card  { border:1.5px solid var(--border); border-radius:var(--radius); overflow:hidden; cursor:pointer; transition:border-color .15s,transform .15s,box-shadow .15s; background:var(--surface); position:relative; }
+    .frame-card:hover  { border-color:var(--border-hi); transform:translateY(-2px); }
+    .frame-card.selected { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-glow); }
+    .frame-card img { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; }
+    .frame-footer { display:flex; justify-content:space-between; align-items:center; padding:7px 10px; }
+    .frame-ts  { font-family:var(--mono); font-size:11px; color:var(--text-muted); }
+    .frame-num { font-family:var(--mono); font-size:10px; color:var(--text-dim); }
+    .frame-num.manual { color:var(--success); }
+    .frame-badge { position:absolute; top:7px; left:7px; font-family:var(--mono); font-size:10px; font-weight:500; padding:3px 8px; border-radius:4px; letter-spacing:.05em; }
+    .frame-badge.auto   { background:var(--accent); color:#fff; }
+    .frame-badge.manual { background:var(--success); color:#fff; }
+
+    /* Thumb preview */
+    .thumb-preview { display:none; margin-top:1.5rem; padding:1.25rem; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); }
+    .thumb-preview-label { font-family:var(--mono); font-size:11px; color:var(--text-muted); letter-spacing:.07em; text-transform:uppercase; margin-bottom:12px; }
+    .thumb-preview img { width:100%; max-width:420px; border-radius:7px; border:1px solid var(--border-hi); display:block; }
+    .thumb-meta { margin-top:10px; font-family:var(--mono); font-size:12px; color:var(--text-muted); display:flex; gap:1.5rem; flex-wrap:wrap; }
+    .thumb-meta strong { color:var(--text); font-weight:500; }
+
+    /* Section separator */
+    .section-sep { display:flex; align-items:center; gap:10px; margin:1.5rem 0 1rem; }
+    .section-sep::before,.section-sep::after { content:''; flex:1; height:1px; background:var(--border); }
+    .section-sep span { font-family:var(--mono); font-size:10px; color:var(--text-dim); letter-spacing:.08em; text-transform:uppercase; white-space:nowrap; }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Banner file:// -->
+  <div class="proto-banner" id="proto-banner">
+    <p><strong>&#9888; Aberto via <code>file://</code> — Chrome bloqueia mídia sem origin válida.</strong></p>
+    <p>Sirva via localhost: &nbsp;<code>npx serve .</code>&nbsp;·&nbsp;<code>python3 -m http.server 8080</code>&nbsp;·&nbsp;VS Code Live Server</p>
+    <p>Firefox e Safari funcionam sem servidor. Chrome requer localhost.</p>
+  </div>
+
+  <!-- Header -->
+  <header>
+    <div class="logo-mark">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4f9eff" stroke-width="1.6">
+        <rect x="2" y="6" width="20" height="12" rx="2.5"/>
+        <path d="M10 9.5L14.5 12L10 14.5V9.5Z" fill="#4f9eff" stroke="none"/>
+      </svg>
+    </div>
+    <span class="logo-text">frame.extract</span>
+    <span class="logo-sub">extração de thumbnails de vídeo</span>
+    <span class="local-badge">&#9679; 100% local</span>
+  </header>
+
+  <!-- Upload -->
+  <section id="s-upload">
+    <div class="drop-zone" id="drop-zone">
+      <div class="dz-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#4f9eff" stroke-width="1.5">
+          <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+      </div>
+      <p class="dz-title">Arraste um vídeo ou clique para selecionar</p>
+      <p class="dz-sub">Processamento 100% local — nenhum dado é enviado a servidores</p>
+      <div class="formats">
+        <span class="fmt">MP4</span><span class="fmt">WebM</span><span class="fmt">MOV</span>
+        <span class="fmt">MKV</span><span class="fmt">AVI</span><span class="fmt">OGV</span>
+      </div>
+    </div>
+    <input type="file" id="file-input" accept="video/*" style="display:none">
+  </section>
+
+  <!-- Config -->
+  <section class="config-panel" id="s-config">
+
+    <!-- File info -->
+    <div class="file-info">
+      <div class="fi-icon">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4f9eff" stroke-width="1.5">
+          <path d="M15 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V7z"/>
+          <polyline points="14 2 14 8 20 8"/>
+        </svg>
+      </div>
+      <div style="min-width:0;flex:1">
+        <div class="fi-name" id="fi-name"></div>
+        <div class="fi-meta" id="fi-meta">carregando metadados…</div>
+      </div>
+      <button class="fi-change" id="btn-change">trocar ×</button>
+    </div>
+
+    <!-- Player -->
+    <div class="player-wrap" id="player-wrap" style="display:none">
+      <div class="player-video-area" id="player-video-area"></div>
+      <div class="player-seek-row">
+        <input type="range" id="player-seek" min="0" max="1" step="0.001" value="0">
+      </div>
+      <div class="player-bar">
+        <!-- Play/Pause -->
+        <button class="player-btn" id="btn-playpause" title="Reproduzir">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
+        </button>
+        <!-- Tempo -->
+        <span class="player-time-disp" id="player-time">0:00 / 0:00</span>
+        <div style="flex:1"></div>
+        <!-- Mute -->
+        <button class="player-btn" id="btn-mute" title="Silenciar">
+          <svg id="icon-vol" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="11,5 6,9 2,9 2,15 6,15 11,19" fill="currentColor" stroke="none"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+        </button>
+        <div class="player-sep"></div>
+        <!-- Capturar frame -->
+        <button class="btn-capture-manual" id="btn-capture-frame">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+            <circle cx="12" cy="13" r="4"/>
+          </svg>
+          Capturar frame
+        </button>
+      </div>
+    </div>
+
+    <!-- Sep + config automática -->
+    <div class="section-sep"><span>extração automática</span></div>
+    <div class="cfg-grid">
+      <div class="cfg-row">
+        <div class="cfg-label">Número de frames<span class="cfg-val" id="out-count">6</span></div>
+        <input type="range" id="sl-count" min="3" max="16" value="6" step="1">
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">Resolução de captura</div>
+        <select id="sel-res">
+          <option value="320">320×180 — leve</option>
+          <option value="640" selected>640×360 — padrão</option>
+          <option value="1280">1280×720 — HD</option>
+          <option value="1920">1920×1080 — Full HD</option>
+        </select>
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">Início da captura<span class="cfg-val" id="out-start">5%</span></div>
+        <input type="range" id="sl-start" min="0" max="45" value="5" step="1">
+      </div>
+      <div class="cfg-row">
+        <div class="cfg-label">Fim da captura<span class="cfg-val" id="out-end">95%</span></div>
+        <input type="range" id="sl-end" min="55" max="100" value="95" step="1">
+      </div>
+    </div>
+    <button class="btn-extract" id="btn-extract">Extrair Frames Automaticamente</button>
+  </section>
+
+  <!-- Progress -->
+  <section class="progress-section" id="s-progress">
+    <div class="section-sep"><span>extração em andamento</span></div>
+    <div class="prog-header">
+      <span class="prog-label" id="prog-label">Preparando…</span>
+      <span class="prog-count" id="prog-count">0 / 0</span>
+    </div>
+    <div class="prog-track"><div class="prog-fill" id="prog-fill" style="width:0%"></div></div>
+    <div class="ph-grid" id="ph-grid"></div>
+  </section>
+
+  <!-- Frames -->
+  <section class="frames-section" id="s-frames">
+    <div class="section-sep"><span>frames capturados</span></div>
+    <div class="frames-header">
+      <span class="frames-title" id="frames-hint">Clique para selecionar a thumbnail</span>
+      <div class="frames-actions">
+        <button class="btn-sm" id="btn-reconfig">&#8592; voltar ao player</button>
+        <button class="btn-sm primary" id="btn-dl" disabled>&#8595; baixar thumbnail</button>
+      </div>
+    </div>
+    <div class="frames-grid" id="frames-grid"></div>
+    <div class="thumb-preview" id="thumb-preview">
+      <div class="thumb-preview-label">preview — thumbnail selecionada</div>
+      <img id="thumb-img" src="" alt="thumbnail selecionada">
+      <div class="thumb-meta" id="thumb-meta"></div>
+    </div>
+  </section>
+
+</div>
+
+<canvas id="c" style="display:none"></canvas>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ── Helpers ─────────────────────────── */
+  const $ = id => document.getElementById(id);
+  function show(el) { el.style.display = 'block'; }
+  function hide(el) { el.style.display = 'none';  }
+
+  function fmtTime(s) {
+    if (!isFinite(s) || s < 0) s = 0;
+    const h   = Math.floor(s / 3600);
+    const m   = Math.floor((s % 3600) / 60);
+    const sec = Math.floor(s % 60);
+    if (h > 0) return `${h}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+    return `${m}:${String(sec).padStart(2,'0')}`;
+  }
+  function fmtSize(b) {
+    if (b >= 1073741824) return (b/1073741824).toFixed(2)+' GB';
+    if (b >= 1048576)    return (b/1048576).toFixed(1)+' MB';
+    return (b/1024).toFixed(0)+' KB';
+  }
+
+  /* ── State ───────────────────────────── */
+  let video      = null;
+  let objectUrl  = null;
+  let currentFile= null;
+  let captureRes = 640;
+  let selectedUrl= null;
+  let selectedTime=0;
+  let isSeeking  = false;
+  let frames     = [];   // { dataUrl, time, manual }
+
+  const canvas = $('c');
+  const ctx    = canvas.getContext('2d');
+
+  /* ── Elements ────────────────────────── */
+  const sUpload   = $('s-upload');
+  const sConfig   = $('s-config');
+  const sProgress = $('s-progress');
+  const sFrames   = $('s-frames');
+  const dropZone  = $('drop-zone');
+  const fileInput = $('file-input');
+  const slCount   = $('sl-count'),  outCount = $('out-count');
+  const slStart   = $('sl-start'),  outStart = $('out-start');
+  const slEnd     = $('sl-end'),    outEnd   = $('out-end');
+  const btnExtract= $('btn-extract');
+  const btnChange = $('btn-change');
+  const btnReconfig=$('btn-reconfig');
+  const btnDl     = $('btn-dl');
+
+  /* ── Aviso protocolo ─────────────────── */
+  if (location.protocol === 'file:') {
+    const b = $('proto-banner');
+    if (b) b.style.display = 'block';
+  }
+
+  /* ── Sliders ─────────────────────────── */
+  slCount.addEventListener('input', () => outCount.textContent = slCount.value);
+  slStart.addEventListener('input', () => outStart.textContent = slStart.value+'%');
+  slEnd.addEventListener('input',   () => outEnd.textContent   = slEnd.value+'%');
+
+  /* ── Drag & drop ─────────────────────── */
+  dropZone.addEventListener('click', () => fileInput.click());
+  dropZone.addEventListener('dragover',  e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f) loadFile(f);
+  });
+  fileInput.addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
+
+  /* ── MIME helper ─────────────────────── */
+  function resolveMime(file) {
+    if (file.type && file.type !== 'application/octet-stream') return file.type;
+    const ext = (file.name.toLowerCase().match(/\.([^.]+)$/) || [])[1] || '';
+    return ({
+      mp4:'video/mp4', m4v:'video/mp4', mov:'video/quicktime',
+      webm:'video/webm', ogv:'video/ogg', ogg:'video/ogg',
+      mkv:'video/x-matroska', avi:'video/x-msvideo',
+      wmv:'video/x-ms-wmv', flv:'video/x-flv',
+      '3gp':'video/3gpp', ts:'video/mp2t', mts:'video/mp2t',
+    })[ext] || 'video/mp4';
+  }
+
+  function makeVideoUrl(file) {
+    try {
+      const mime = resolveMime(file);
+      const blob = (mime !== file.type) ? new Blob([file], { type: mime }) : file;
+      const url  = URL.createObjectURL(blob);
+      if (url) return url;
+    } catch(e) { console.warn('[FrameExtractor] createObjectURL:', e.message); }
+    return null;
+  }
+
+  /* ── Load file ───────────────────────── */
+  function loadFile(file) {
+    currentFile = file;
+    $('fi-name').textContent = file.name;
+    $('fi-name').title       = file.name;
+    $('fi-meta').textContent = fmtSize(file.size) + ' · carregando metadados…';
+
+    hide(sUpload); show(sConfig); hide(sProgress); hide(sFrames);
+    selectedUrl = null;
+    btnDl.disabled = true;
+    frames = [];
+
+    destroyVideo();
+    if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
+
+    const loadUrl = makeVideoUrl(file);
+    if (!loadUrl) {
+      $('fi-meta').textContent = '⚠ Não foi possível criar URL do arquivo';
+      return;
+    }
+    objectUrl = loadUrl;
+
+    // Cria video no player (visível)
+    const area = $('player-video-area');
+    area.innerHTML = '';
+    video = document.createElement('video');
+    video.preload  = 'metadata';
+    video.muted    = true;
+    video.playsInline = true;
+    video.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block;';
+    area.appendChild(video);
+
+    video.addEventListener('loadedmetadata', onMeta,       { once: true });
+    video.addEventListener('error',          onVideoError, { once: true });
+    video.src = loadUrl;
+  }
+
+  function destroyVideo() {
+    if (!video) return;
+    video.pause();
+    video.removeEventListener('timeupdate', onTimeUpdate);
+    video.removeAttribute('src');
+    if (video.parentNode) video.parentNode.removeChild(video);
+    video = null;
+    hide($('player-wrap'));
+    $('player-time').textContent = '0:00 / 0:00';
+    $('player-seek').value = 0;
+    updateSeekTrack(0);
+  }
+
+  function onMeta() {
+    const dur = isFinite(video.duration) ? fmtTime(video.duration) : '∞';
+    const dim = video.videoWidth ? `${video.videoWidth}×${video.videoHeight}` : '';
+    $('fi-meta').textContent = [fmtSize(currentFile.size), dur, dim].filter(Boolean).join(' · ');
+    initPlayer();
+  }
+
+  function onVideoError() {
+    const err        = video ? video.error : null;
+    const code       = err ? err.code : -1;
+    const nativeMsg  = err ? (err.message || '') : '';
+    console.error('[FrameExtractor] MediaError', { code, nativeMsg });
+
+    if (nativeMsg.toLowerCase().includes('url safety') || nativeMsg.toLowerCase().includes('safety check')) {
+      $('fi-meta').innerHTML =
+        '<strong style="color:#f0b840">Chrome bloqueou o carregamento.</strong> Sirva via localhost:<br>' +
+        '<span style="font-family:monospace;font-size:12px;color:var(--text-muted)">' +
+        '<b style="color:var(--text)">python3 -m http.server 8080</b> &nbsp;·&nbsp; ' +
+        '<b style="color:var(--text)">npx serve .</b> &nbsp;·&nbsp; VS Code Live Server &nbsp;·&nbsp; Firefox/Safari não precisam de servidor' +
+        '</span>';
+      return;
+    }
+    const friendly = code===2?'erro de rede':code===3?'erro de decodificação':
+      code===4?`formato não suportado — use MP4 H.264 ou WebM`:`erro ${code}: ${nativeMsg}`;
+    $('fi-meta').textContent = '⚠ ' + friendly;
+  }
+
+  /* ── Reset ───────────────────────────── */
+  btnChange.addEventListener('click', () => {
+    destroyVideo();
+    if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
+    frames = [];
+    hide(sConfig); hide(sProgress); hide(sFrames); show(sUpload);
+    fileInput.value = '';
+  });
+
+  btnReconfig.addEventListener('click', () => {
+    show(sConfig); hide(sFrames); hide(sProgress);
+  });
+
+  /* ── Player: init ────────────────────── */
+  function initPlayer() {
+    $('player-seek').value = 0;
+    updateSeekTrack(0);
+    updatePlayerTime();
+    setPlayIcon(true);
+    setVolIcon(false);
+
+    video.addEventListener('timeupdate', onTimeUpdate);
+    video.addEventListener('play',  () => setPlayIcon(false));
+    video.addEventListener('pause', () => setPlayIcon(true));
+    video.addEventListener('ended', () => { video.currentTime = 0; setPlayIcon(true); });
+
+    show($('player-wrap'));
+    setPlayerDisabled(false);
+  }
+
+  function onTimeUpdate() {
+    if (!video) return;
+    const val = video.duration ? (video.currentTime / video.duration) : 0;
+    if (!isSeeking) {
+      $('player-seek').value = val;
+      updateSeekTrack(val);
+    }
+    updatePlayerTime();
+  }
+
+  function updateSeekTrack(val) {
+    const pct = (val * 100).toFixed(2);
+    $('player-seek').style.background =
+      `linear-gradient(to right,var(--accent) ${pct}%,var(--border-hi) ${pct}%)`;
+  }
+
+  function updatePlayerTime() {
+    const cur = video ? (video.currentTime || 0) : 0;
+    const dur = video ? (video.duration  || 0) : 0;
+    $('player-time').textContent = fmtTime(cur) + ' / ' + fmtTime(dur);
+  }
+
+  function setPlayIcon(paused) {
+    const btn = $('btn-playpause');
+    if (paused) {
+      btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>';
+      btn.title = 'Reproduzir';
+    } else {
+      btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1"/><rect x="14" y="4" width="5" height="16" rx="1"/></svg>';
+      btn.title = 'Pausar';
+    }
+  }
+
+  function setVolIcon(muted) {
+    const svg = $('icon-vol');
+    if (!svg) return;
+    if (muted) {
+      svg.innerHTML =
+        '<polygon points="11,5 6,9 2,9 2,15 6,15 11,19" fill="currentColor" stroke="none"/>'+
+        '<line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="2"/>'+
+        '<line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="2"/>';
+      $('btn-mute').title = 'Ativar som';
+    } else {
+      svg.innerHTML =
+        '<polygon points="11,5 6,9 2,9 2,15 6,15 11,19" fill="currentColor" stroke="none"/>'+
+        '<path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14" stroke="currentColor" stroke-width="2" fill="none"/>';
+      $('btn-mute').title = 'Silenciar';
+    }
+  }
+
+  function setPlayerDisabled(disabled) {
+    ['btn-playpause','btn-mute','btn-capture-frame'].forEach(id => {
+      const el = $(id); if (el) el.disabled = disabled;
+    });
+    const seek = $('player-seek');
+    if (seek) seek.disabled = disabled;
+  }
+
+  /* ── Player: eventos ─────────────────── */
+  $('player-seek').addEventListener('mousedown',  () => isSeeking = true);
+  $('player-seek').addEventListener('touchstart', () => isSeeking = true, { passive:true });
+  $('player-seek').addEventListener('input', () => {
+    if (!video) return;
+    const val = parseFloat($('player-seek').value);
+    video.currentTime = val * (video.duration || 0);
+    updateSeekTrack(val);
+    updatePlayerTime();
+  });
+  $('player-seek').addEventListener('mouseup',  () => { isSeeking = false; });
+  $('player-seek').addEventListener('touchend', () => { isSeeking = false; });
+
+  $('player-video-area').addEventListener('click', () => {
+    if (!video) return;
+    video.paused ? video.play() : video.pause();
+  });
+
+  $('btn-playpause').addEventListener('click', () => {
+    if (!video) return;
+    video.paused ? video.play() : video.pause();
+  });
+
+  $('btn-mute').addEventListener('click', () => {
+    if (!video) return;
+    video.muted = !video.muted;
+    setVolIcon(video.muted);
+  });
+
+  /* ── Captura manual ──────────────────── */
+  $('btn-capture-frame').addEventListener('click', captureCurrentFrame);
+
+  function captureCurrentFrame() {
+    if (!video || video.readyState < 2) return;
+
+    captureRes = parseInt($('sel-res').value);
+    canvas.width  = captureRes;
+    canvas.height = Math.round(captureRes * 9 / 16);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    const newFrame = {
+      dataUrl: canvas.toDataURL('image/jpeg', 0.88),
+      time:    video.currentTime,
+      manual:  true,
+    };
+
+    // Insere ordenado por tempo
+    const idx = frames.findIndex(f => f.time > newFrame.time);
+    if (idx === -1) frames.push(newFrame);
+    else frames.splice(idx, 0, newFrame);
+
+    show(sFrames);
+    renderFrames(frames);
+
+    // Feedback visual no botão
+    const btn = $('btn-capture-frame');
+    const orig = btn.innerHTML;
+    btn.classList.add('captured');
+    btn.innerHTML =
+      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">'+
+      '<polyline points="20,6 9,17 4,12"/></svg> Capturado!';
+    setTimeout(() => { btn.classList.remove('captured'); btn.innerHTML = orig; }, 1400);
+  }
+
+  /* ── Extração automática ─────────────── */
+  btnExtract.addEventListener('click', runExtraction);
+
+  async function runExtraction() {
+    if (!video || !video.duration) return;
+
+    const count    = parseInt(slCount.value);
+    captureRes     = parseInt($('sel-res').value);
+    const startPct = parseInt(slStart.value) / 100;
+    const endPct   = parseInt(slEnd.value)   / 100;
+    const dur      = video.duration;
+
+    if (!dur || isNaN(dur) || !isFinite(dur)) {
+      alert('Não foi possível obter a duração. Aguarde o vídeo carregar.');
+      return;
+    }
+
+    // Garante readyState suficiente para seeking
+    if (video.readyState < 2) {
+      try { await waitForEvent(video, 'canplay', 'error', 10000); }
+      catch { alert('Vídeo ainda não está pronto. Aguarde e tente novamente.'); return; }
+    }
+
+    const times = Array.from({ length: count }, (_, i) => {
+      const t = count === 1
+        ? (startPct + endPct) / 2 * dur
+        : startPct * dur + (i / (count - 1)) * (endPct - startPct) * dur;
+      return Math.min(Math.max(t, 0), dur - 0.05);
+    });
+
+    canvas.width  = captureRes;
+    canvas.height = Math.round(captureRes * 9 / 16);
+
+    // Placeholders
+    const phGrid = $('ph-grid');
+    phGrid.innerHTML = '';
+    times.forEach((_, i) => {
+      const ph = document.createElement('div');
+      ph.className = 'ph-card loading';
+      ph.id = 'ph-' + i;
+      phGrid.appendChild(ph);
+    });
+
+    hide(sConfig); show(sProgress); hide(sFrames);
+    setPlayerDisabled(true);
+    btnDl.disabled = true;
+    $('prog-fill').style.width = '0%';
+
+    const autoFrames = [];
+    for (let i = 0; i < times.length; i++) {
+      $('prog-label').textContent = `Extraindo frame ${i + 1} de ${count}…`;
+      $('prog-count').textContent = `${i} / ${count}`;
+      $('prog-fill').style.width  = Math.round((i / count) * 100) + '%';
+
+      const dataUrl = await captureFrame(times[i]);
+      autoFrames.push({ dataUrl, time: times[i], manual: false });
+
+      const ph = $('ph-' + i);
+      ph.classList.remove('loading');
+      const img = document.createElement('img');
+      img.src = dataUrl; img.alt = `frame ${i + 1}`;
+      ph.appendChild(img);
+    }
+
+    $('prog-fill').style.width  = '100%';
+    $('prog-label').textContent = `Concluído — ${count} frame${count > 1 ? 's' : ''} extraído${count > 1 ? 's' : ''}`;
+    $('prog-count').textContent = `${count} / ${count}`;
+
+    await delay(400);
+
+    // Preserva capturas manuais, substitui automáticas
+    frames = [...frames.filter(f => f.manual), ...autoFrames]
+      .sort((a, b) => a.time - b.time);
+
+    hide(sProgress); show(sFrames); show(sConfig);
+    setPlayerDisabled(false);
+    renderFrames(frames);
+  }
+
+  function captureFrame(time) {
+    return new Promise(resolve => {
+      const TIMEOUT = 8000;
+      let timer;
+      const finish = () => {
+        clearTimeout(timer);
+        video.removeEventListener('seeked', onSeeked);
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.88));
+      };
+      const onSeeked = () => finish();
+      timer = setTimeout(finish, TIMEOUT);
+      video.addEventListener('seeked', onSeeked);
+      video.currentTime = time;
+    });
+  }
+
+  function waitForEvent(target, ok, fail, ms) {
+    return new Promise((res, rej) => {
+      let t;
+      const cleanup = () => { clearTimeout(t); target.removeEventListener(ok, onOk); target.removeEventListener(fail, onFail); };
+      const onOk   = () => { cleanup(); res(); };
+      const onFail = () => { cleanup(); rej(); };
+      t = setTimeout(() => { cleanup(); rej(); }, ms);
+      target.addEventListener(ok,   onOk);
+      target.addEventListener(fail, onFail);
+    });
+  }
+
+  function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+  /* ── Render frames ───────────────────── */
+  function renderFrames(arr) {
+    const grid = $('frames-grid');
+    grid.innerHTML = '';
+    hide($('thumb-preview'));
+    selectedUrl = null;
+    btnDl.disabled = true;
+
+    const hint = arr.length
+      ? `${arr.length} frame${arr.length > 1 ? 's' : ''} — clique para selecionar a thumbnail`
+      : 'Nenhum frame capturado ainda';
+    $('frames-hint').textContent = hint;
+
+    let autoIdx = 0;
+    arr.forEach((frame, i) => {
+      const card = document.createElement('div');
+      card.className = 'frame-card' + (frame.manual ? ' frame-manual' : '');
+
+      const label = frame.manual ? 'manual' : `auto ${++autoIdx}`;
+      const numClass = frame.manual ? 'frame-num manual' : 'frame-num';
+
+      card.innerHTML =
+        `<img src="${frame.dataUrl}" alt="${label}" loading="lazy">` +
+        `<div class="frame-footer">` +
+          `<span class="frame-ts">${fmtTime(frame.time)}</span>` +
+          `<span class="${numClass}">${label}</span>` +
+        `</div>`;
+
+      card.addEventListener('click', () => selectFrame(card, frame, i));
+      grid.appendChild(card);
+    });
+  }
+
+  function selectFrame(card, frame, idx) {
+    document.querySelectorAll('.frame-card').forEach(c => {
+      c.classList.remove('selected');
+      const b = c.querySelector('.frame-badge');
+      if (b) b.remove();
+    });
+    card.classList.add('selected');
+    const badge = document.createElement('div');
+    badge.className = 'frame-badge ' + (frame.manual ? 'manual' : 'auto');
+    badge.textContent = 'thumbnail';
+    card.prepend(badge);
+
+    selectedUrl  = frame.dataUrl;
+    selectedTime = frame.time;
+    btnDl.disabled = false;
+
+    const preview = $('thumb-preview');
+    $('thumb-img').src = frame.dataUrl;
+    $('thumb-meta').innerHTML =
+      `<span><strong>tempo</strong> ${fmtTime(frame.time)}</span>` +
+      `<span><strong>resolução</strong> ${captureRes}×${Math.round(captureRes * 9 / 16)} px</span>` +
+      `<span><strong>tipo</strong> ${frame.manual ? 'manual' : 'automático'}</span>` +
+      `<span><strong>formato</strong> JPEG 88%</span>`;
+
+    show(preview);
+    preview.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  /* ── Download ────────────────────────── */
+  btnDl.addEventListener('click', () => {
+    if (!selectedUrl) return;
+    const a = document.createElement('a');
+    a.href = selectedUrl;
+    const base = currentFile ? currentFile.name.replace(/\.[^.]+$/, '') : 'video';
+    const ts   = fmtTime(selectedTime).replace(':', 'm').replace(':', 'h') + 's';
+    a.download = `${base}_thumbnail_${ts}.jpg`;
+    a.click();
+  });
+
+})();
+</script>
+</body>
+</html>

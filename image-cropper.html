@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CropLab — Recorte de Imagens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:       #07090e;
+  --surf:     #0f1520;
+  --surf2:    #18202e;
+  --surf3:    #1f2a3c;
+  --border:   #2c3a52;
+  --accent:   #00d4ff;
+  --accent2:  #00e676;
+  --text:     #dce8ff;
+  --muted:    #5e7899;
+  --mid:      #8fa4c0;
+  --danger:   #ff4d6d;
+  --warn:     #ffb347;
+}
+
+html, body { height: 100%; overflow: hidden; }
+
+body {
+  font-family: 'Barlow Condensed', 'Arial Narrow', Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+}
+
+/* ── Header ──────────────────────────────────────────────── */
+.app-header {
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  height: 46px;
+  background: var(--surf);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  gap: 16px;
+}
+
+.logo {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.logo em { color: var(--muted); font-style: normal; font-weight: 400; }
+
+.header-sep { width: 1px; height: 18px; background: var(--border); }
+
+.tagline {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.header-keys {
+  margin-left: auto;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+.key-hint {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.key-hint kbd {
+  background: var(--surf3);
+  border: 1px solid var(--border);
+  padding: 1px 5px;
+  border-radius: 3px;
+  color: var(--mid);
+  font-size: 10px;
+}
+
+/* ── Main ────────────────────────────────────────────────── */
+main { flex: 1; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+
+/* ── Upload zone ─────────────────────────────────────────── */
+#upload-zone {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+  padding: 32px;
+}
+
+.drop-card {
+  width: 100%;
+  max-width: 460px;
+  border: 2px dashed var(--border);
+  border-radius: 16px;
+  padding: 56px 40px 48px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .2s, background .2s;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.drop-card:hover, .drop-card.drag-over {
+  border-color: var(--accent);
+  background: rgba(0,212,255,.04);
+}
+
+.drop-icon { color: var(--accent); opacity: .75; }
+
+.drop-title {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.drop-sub {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: var(--muted);
+}
+.drop-formats {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: -4px;
+}
+
+.btn-pick {
+  margin-top: 8px;
+  background: var(--accent);
+  color: #000;
+  border: none;
+  padding: 11px 32px;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: filter .15s, transform .1s;
+}
+.btn-pick { cursor: pointer; }
+.btn-pick:hover  { filter: brightness(1.12); transform: translateY(-1px); }
+.btn-pick:active { transform: translateY(0); }
+
+#file-input { display: none; }
+
+/* ── Workspace ───────────────────────────────────────────── */
+#workspace { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+#workspace.hidden { display: none; }
+
+.canvas-wrap {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background-color: #080b12;
+  background-image:
+    linear-gradient(45deg, #0d1120 25%, transparent 25%),
+    linear-gradient(-45deg, #0d1120 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #0d1120 75%),
+    linear-gradient(-45deg, transparent 75%, #0d1120 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+#canvas {
+  max-width: 100%;
+  max-height: calc(100vh - 170px);
+  display: block;
+  cursor: crosshair;
+  box-shadow: 0 4px 48px rgba(0,0,0,.9), 0 0 0 1px rgba(255,255,255,.05);
+}
+
+/* ── Toolbar ─────────────────────────────────────────────── */
+.toolbar {
+  height: 54px;
+  background: var(--surf);
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  gap: 0;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.tb-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  border-right: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.tb-group:first-child { padding-left: 4px; }
+.tb-actions { margin-left: auto; display: flex; gap: 8px; padding-left: 16px; }
+
+.tb-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+.tb-val {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: var(--accent);
+  min-width: 72px;
+  white-space: nowrap;
+}
+.tb-val.wide { min-width: 180px; }
+
+/* ── Buttons ─────────────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  background: var(--surf2);
+  color: var(--text);
+  padding: 6px 14px;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: all .12s;
+  white-space: nowrap;
+}
+.btn:hover            { border-color: var(--mid); background: var(--surf3); }
+.btn:disabled         { opacity: .3; cursor: not-allowed; }
+.btn:disabled:hover   { border-color: var(--border); background: var(--surf2); }
+
+.btn-danger           { border-color: rgba(255,77,109,.4); color: var(--danger); }
+.btn-danger:hover     { background: rgba(255,77,109,.08); border-color: var(--danger); }
+
+.btn-primary          { background: var(--accent); border-color: var(--accent); color: #000; font-weight: 700; }
+.btn-primary:hover    { filter: brightness(1.1); background: var(--accent); }
+.btn-primary:disabled { filter: none; }
+
+/* ── Toast ───────────────────────────────────────────────── */
+.toast {
+  position: fixed;
+  bottom: 72px;
+  left: 50%;
+  transform: translateX(-50%) translateY(16px);
+  background: var(--accent2);
+  color: #000;
+  padding: 7px 18px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 4px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 100;
+  white-space: nowrap;
+  transition: opacity .22s, transform .22s;
+}
+.toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.toast.warn { background: var(--warn); }
+
+/* ── Barra de redimensionamento ──────────────────────────── */
+.resize-bar { border-top: 1px solid var(--border); }
+.resize-bar.hidden { display: none; }
+
+.dim-input {
+  width: 72px;
+  padding: 4px 8px;
+  background: var(--surf3);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  text-align: center;
+  -moz-appearance: textfield;
+  transition: border-color .12s;
+}
+.dim-input::-webkit-outer-spin-button,
+.dim-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.dim-input:focus { outline: none; border-color: var(--accent); background: var(--surf2); }
+.dim-input:disabled { opacity: .35; cursor: not-allowed; }
+
+.pct-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--warn);
+  background: rgba(255,179,71,.1);
+  border: 1px solid rgba(255,179,71,.3);
+  padding: 2px 7px;
+  border-radius: 3px;
+  min-width: 52px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.btn-preset {
+  padding: 4px 11px;
+  font-size: 12px;
+  letter-spacing: .5px;
+  min-width: 44px;
+}
+.btn-preset.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(0,212,255,.08);
+}
+
+.btn-square.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(0,212,255,.1);
+}
+
+.resize-sep {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 0 2px;
+}
+
+/* ── Responsive ──────────────────────────────────────────── */
+@media (max-width: 680px) {
+  .tagline, .header-keys { display: none; }
+  .toolbar { flex-wrap: wrap; height: auto; padding: 6px 10px; gap: 4px; }
+  .tb-group { padding: 4px 8px; }
+  .tb-val.wide { min-width: 120px; }
+  #canvas { max-height: calc(100vh - 200px); }
+}
+</style>
+</head>
+<body>
+
+<!-- ── Header ─────────────────────────────────────────────── -->
+<header class="app-header">
+  <div class="logo">Crop<em>Lab</em></div>
+  <div class="header-sep"></div>
+  <div class="tagline">Recorte Local · Zero Servidor</div>
+  <div class="header-keys">
+    <div class="key-hint"><kbd>Esc</kbd> limpar</div>
+    <div class="key-hint"><kbd>Enter</kbd> salvar</div>
+    <div class="key-hint"><kbd>⇧ Shift</kbd> quadrado</div>
+    <div class="key-hint"><kbd>Del</kbd> limpar</div>
+  </div>
+</header>
+
+<main>
+
+  <!-- ── Upload zone ──────────────────────────────────────── -->
+  <div id="upload-zone">
+    <div class="drop-card" id="drop-card">
+      <svg class="drop-icon" width="52" height="52" viewBox="0 0 52 52" fill="none">
+        <rect x="3" y="12" width="34" height="28" rx="3" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M37 16l9 0M41.5 12v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="13" cy="22" r="3" fill="currentColor" opacity=".45"/>
+        <path d="M3 34l10-9 8 8 5-5 8 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div class="drop-title">Carregar Imagem</div>
+      <div class="drop-sub">Arraste e solte ou clique para escolher</div>
+      <div class="drop-formats">PNG · JPG · WEBP · GIF · BMP</div>
+      <label class="btn-pick" for="file-input">Escolher Arquivo</label>
+    </div>
+    <input type="file" id="file-input" accept="image/*">
+  </div>
+
+  <!-- ── Workspace ────────────────────────────────────────── -->
+  <div id="workspace" class="hidden">
+    <div class="canvas-wrap">
+      <canvas id="canvas"></canvas>
+    </div>
+    <!-- ── Barra de redimensionamento (sempre visível no workspace) ── -->
+    <div class="toolbar resize-bar" id="resize-bar">
+      <div class="tb-group">
+        <span class="tb-label">Saída</span>
+      </div>
+      <div class="tb-group" style="gap:6px">
+        <input type="number" id="out-w" class="dim-input" min="1" step="1" title="Largura em pixels">
+        <span class="resize-sep">×</span>
+        <input type="number" id="out-h" class="dim-input" min="1" step="1" title="Altura em pixels">
+        <span class="tb-label">px</span>
+        <span class="pct-badge" id="out-pct">100%</span>
+      </div>
+      <div class="tb-group">
+        <span class="tb-label">Escala</span>
+        <button class="btn btn-preset" data-pct="25">25%</button>
+        <button class="btn btn-preset" data-pct="50">50%</button>
+        <button class="btn btn-preset" data-pct="75">75%</button>
+        <button class="btn btn-preset active" data-pct="100">100%</button>
+      </div>
+      <div class="tb-actions">
+        <button class="btn btn-primary" id="btn-save-sel" disabled>⬇ Salvar Seleção</button>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="tb-group">
+        <span class="tb-label">Arquivo</span>
+        <span class="tb-val wide" id="inf-name">—</span>
+      </div>
+      <div class="tb-group">
+        <span class="tb-label">Original</span>
+        <span class="tb-val" id="inf-orig">—</span>
+      </div>
+      <div class="tb-group">
+        <span class="tb-label">Seleção</span>
+        <span class="tb-val" id="inf-sel" style="color: var(--muted)">sem seleção</span>
+      </div>
+      <div class="tb-actions">
+        <button class="btn" id="btn-new">↩ Nova</button>
+        <button class="btn btn-square" id="btn-square">◻ Quadrado</button>
+        <button class="btn btn-danger" id="btn-clear" disabled>✕ Limpar</button>
+        <button class="btn btn-primary" id="btn-save" disabled>⬇ Salvar Recorte</button>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/**
+ * CropLab — crop de imagem local, sem dependências externas.
+ * Todo o processamento roda no browser via Canvas API.
+ *
+ * ─── Hook para upload futuro ─────────────────────────────────────────────────
+ * Defina window.onCropReady antes de chamar esta página para interceptar o
+ * recorte em vez de fazer o download local:
+ *
+ *   window.onCropReady = async function(blob, filename, mimeType) {
+ *     const fd = new FormData();
+ *     fd.append('file', blob, filename);
+ *     const res = await fetch('/api/upload', { method: 'POST', body: fd });
+ *     if (res.ok) console.log('Upload concluído:', await res.json());
+ *   };
+ * ─────────────────────────────────────────────────────────────────────────────
+ */
+'use strict';
+
+// ── DOM ────────────────────────────────────────────────────────────
+const $upload   = document.getElementById('upload-zone');
+const $dropCard = document.getElementById('drop-card');
+const $file     = document.getElementById('file-input');
+const $ws       = document.getElementById('workspace');
+const $canvas   = document.getElementById('canvas');
+const ctx       = $canvas.getContext('2d');
+const $infName  = document.getElementById('inf-name');
+const $infOrig  = document.getElementById('inf-orig');
+const $infSel   = document.getElementById('inf-sel');
+const $btnNew   = document.getElementById('btn-new');
+const $btnClear = document.getElementById('btn-clear');
+const $btnSave  = document.getElementById('btn-save');
+const $toast    = document.getElementById('toast');
+const $resizeBar = document.getElementById('resize-bar');
+const $outW      = document.getElementById('out-w');
+const $outH      = document.getElementById('out-h');
+const $outPct    = document.getElementById('out-pct');
+const $btnSaveSel = document.getElementById('btn-save-sel');
+const $btnSquare  = document.getElementById('btn-square');
+
+// ── Estado ──────────────────────────────────────────────────────────
+let img        = null;   // HTMLImageElement com resolução natural
+let origFile   = null;   // File original (para nome e extensão)
+let dispRatio  = 1;      // canvasPx = naturalPx * dispRatio
+let sel        = null;   // {x,y,w,h} em canvas-px (normalizado após mouseup)
+let drag       = null;   // {type, startX, startY, startSel?, handleId?}
+let outScale   = 1.0;    // fator de escala da saída (1.0 = 100% da seleção natural)
+let squareMode = false;  // quando true: seleção sempre quadrada
+
+// ── Constantes ──────────────────────────────────────────────────────
+const MAX_W    = 1400;   // max dimensão do canvas de trabalho
+const MAX_H    = 900;
+const MIN_SEL  = 5;      // seleção mínima em canvas-px
+const H_CSS    = 7;      // meio-tamanho do handle em CSS px
+
+/** Mapeamento extensão → MIME (canvas não suporta encode de GIF) */
+const EXT_MIME = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/png',
+  bmp: 'image/png',
+};
+
+// ── Carregamento de arquivo ──────────────────────────────────────────
+
+// Impede que o browser navegue para o arquivo solto fora da área
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop',     e => e.preventDefault());
+
+$file.addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
+
+// Drag-drop na área inteira (#upload-zone cobre 100% da viewport)
+$upload.addEventListener('dragover', e => {
+  e.preventDefault();
+  $dropCard.classList.add('drag-over');
+});
+$upload.addEventListener('dragleave', e => {
+  // Só remove o highlight ao sair da zona inteira, não ao entrar em elementos filhos
+  if (!e.relatedTarget || !$upload.contains(e.relatedTarget)) {
+    $dropCard.classList.remove('drag-over');
+  }
+});
+$upload.addEventListener('drop', e => {
+  e.preventDefault();
+  $dropCard.classList.remove('drag-over');
+  const f = e.dataTransfer.files[0];
+  if (f) loadFile(f);   // sem filtro de MIME — deixa o Image.onerror tratar inválidos
+});
+
+function loadFile(file) {
+  origFile = file;
+
+  // FileReader.readAsDataURL é mais compatível do que createObjectURL
+  // em diferentes contextos (file://, sandboxes, etc.)
+  const reader = new FileReader();
+  reader.onload = evt => {
+    const image = new Image();
+    image.onload = () => {
+      img = image;
+
+      // Dimensiona o canvas para caber dentro de MAX_W × MAX_H mantendo proporção
+      const ratio = Math.min(1, MAX_W / img.naturalWidth, MAX_H / img.naturalHeight);
+      dispRatio      = ratio;
+      $canvas.width  = Math.round(img.naturalWidth  * ratio);
+      $canvas.height = Math.round(img.naturalHeight * ratio);
+      sel  = null;
+      drag = null;
+
+      // Exibe workspace
+      $upload.style.display = 'none';
+      $ws.classList.remove('hidden');
+      $infName.textContent = truncate(file.name, 32);
+      $infOrig.textContent = `${img.naturalWidth} × ${img.naturalHeight}`;
+      syncUI();
+      $file.value = '';
+      redraw();
+
+      if (/\.gif$/i.test(file.name)) toast('GIF detectado — salvo como PNG', true);
+    };
+    image.onerror = () => alert('Formato não suportado ou arquivo corrompido.');
+    image.src = evt.target.result;
+  };
+  reader.onerror = () => alert('Não foi possível ler o arquivo.');
+  reader.readAsDataURL(file);
+}
+
+function truncate(s, max) { return s.length > max ? '…' + s.slice(s.length - max + 1) : s; }
+
+// ── Nova imagem ──────────────────────────────────────────────────────
+$btnNew.addEventListener('click', () => {
+  $upload.style.display = '';
+  $ws.classList.add('hidden');
+  img = null; origFile = null; sel = null; drag = null; outScale = 1.0;
+});
+
+// ── Renderização ─────────────────────────────────────────────────────
+/**
+ * Converte CSS px para unidades de canvas (leva em conta CSS scaling).
+ * Seguro quando rect.width === 0 (antes do layout).
+ */
+function c(cssPx) {
+  const r = $canvas.getBoundingClientRect();
+  return r.width ? cssPx * ($canvas.width / r.width) : cssPx;
+}
+
+function redraw() {
+  if (!img) return;
+  ctx.clearRect(0, 0, $canvas.width, $canvas.height);
+  ctx.drawImage(img, 0, 0, $canvas.width, $canvas.height);
+  if (!sel) return;
+
+  const s = norm(sel);
+  const {x, y, w, h} = s;
+
+  // 1 ── Overlay escurecido (4 tiras ao redor da seleção)
+  ctx.fillStyle = 'rgba(0,0,0,.58)';
+  ctx.fillRect(0,     0,     $canvas.width, y);                        // topo
+  ctx.fillRect(0,     y + h, $canvas.width, $canvas.height - y - h);  // baixo
+  ctx.fillRect(0,     y,     x,             h);                        // esquerda
+  ctx.fillRect(x + w, y,     $canvas.width - x - w, h);               // direita
+
+  // 2 ── Grade de terços
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,.2)';
+  ctx.lineWidth   = c(1);
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(x + w / 3,   y);     ctx.lineTo(x + w / 3,   y + h);
+  ctx.moveTo(x + w * 2/3, y);     ctx.lineTo(x + w * 2/3, y + h);
+  ctx.moveTo(x, y + h / 3);       ctx.lineTo(x + w, y + h / 3);
+  ctx.moveTo(x, y + h * 2/3);     ctx.lineTo(x + w, y + h * 2/3);
+  ctx.stroke();
+  ctx.restore();
+
+  // 3 ── Borda pontilhada da seleção
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,.88)';
+  ctx.lineWidth   = c(1.5);
+  ctx.setLineDash([c(7), c(4)]);
+  ctx.strokeRect(x + c(.5), y + c(.5), w, h);
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // 4 ── Handles de redimensionamento
+  const hs = c(H_CSS);
+  ctx.save();
+  for (const hd of handlePositions(s)) {
+    ctx.fillStyle   = '#00d4ff';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth   = c(1.5);
+    ctx.fillRect  (hd.cx - hs, hd.cy - hs, hs * 2, hs * 2);
+    ctx.strokeRect(hd.cx - hs, hd.cy - hs, hs * 2, hs * 2);
+  }
+  ctx.restore();
+}
+
+/** Retorna as 8 posições dos handles para uma seleção já normalizada. */
+function handlePositions({x, y, w, h}) {
+  return [
+    {id:'nw', cx:x,       cy:y      },
+    {id:'n',  cx:x + w/2, cy:y      },
+    {id:'ne', cx:x + w,   cy:y      },
+    {id:'e',  cx:x + w,   cy:y + h/2},
+    {id:'se', cx:x + w,   cy:y + h  },
+    {id:'s',  cx:x + w/2, cy:y + h  },
+    {id:'sw', cx:x,       cy:y + h  },
+    {id:'w',  cx:x,       cy:y + h/2},
+  ];
+}
+
+/** Hit-test nos handles (com área de clique ligeiramente expandida). */
+function hitHandle(mx, my, selection) {
+  const hs = c(H_CSS) * 1.4;
+  for (const hd of handlePositions(norm(selection))) {
+    if (Math.abs(mx - hd.cx) <= hs && Math.abs(my - hd.cy) <= hs) return hd;
+  }
+  return null;
+}
+
+/** Verifica se o ponto está dentro da seleção normalizada. */
+function inside(mx, my, selection) {
+  const s = norm(selection);
+  return mx >= s.x && mx <= s.x + s.w && my >= s.y && my <= s.y + s.h;
+}
+
+/** Garante w ≥ 0 e h ≥ 0 (inverte origem quando negativo). */
+function norm({x, y, w, h}) {
+  if (w < 0) { x += w; w = -w; }
+  if (h < 0) { y += h; h = -h; }
+  return {x, y, w, h};
+}
+
+// ── Coordenadas mouse/touch → canvas-px ─────────────────────────────
+function toCanvas(e) {
+  const r  = $canvas.getBoundingClientRect();
+  const sx = $canvas.width  / r.width;
+  const sy = $canvas.height / r.height;
+  const cx = e.touches ? e.touches[0].clientX : e.clientX;
+  const cy = e.touches ? e.touches[0].clientY : e.clientY;
+  return {
+    x: clamp((cx - r.left) * sx, 0, $canvas.width),
+    y: clamp((cy - r.top)  * sy, 0, $canvas.height),
+  };
+}
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+// ── Eventos de mouse / touch ─────────────────────────────────────────
+$canvas.addEventListener('mousedown',  onDown);
+$canvas.addEventListener('mousemove',  onMove);
+$canvas.addEventListener('mouseup',    onUp);
+$canvas.addEventListener('mouseleave', onUp);
+$canvas.addEventListener('touchstart', e => { e.preventDefault(); onDown(e); }, {passive: false});
+$canvas.addEventListener('touchmove',  e => { e.preventDefault(); onMove(e); }, {passive: false});
+$canvas.addEventListener('touchend',   e => { e.preventDefault(); onUp(e);   }, {passive: false});
+
+function onDown(e) {
+  if (!img) return;
+  const {x, y} = toCanvas(e);
+
+  if (sel) {
+    const hd = hitHandle(x, y, sel);
+    if (hd) {
+      drag = {type: 'resizing', startX: x, startY: y, startSel: {...sel}, handleId: hd.id};
+      return;
+    }
+    if (inside(x, y, sel)) {
+      drag = {type: 'moving', startX: x, startY: y, startSel: {...sel}};
+      return;
+    }
+  }
+
+  // Inicia nova seleção
+  sel  = {x, y, w: 0, h: 0};
+  drag = {type: 'creating', startX: x, startY: y};
+  outScale = 1.0;             // reset ao criar nova seleção
+  $btnClear.disabled = false;
+  $btnSave.disabled  = true;
+}
+
+function onMove(e) {
+  if (!img) return;
+  const {x, y} = toCanvas(e);
+
+  if (!drag) { updateCursor(x, y); return; }
+
+  const {type, startX, startY, startSel, handleId} = drag;
+  const dx = x - startX;
+  const dy = y - startY;
+
+  if (type === 'creating') {
+    let w = x - startX;
+    let h = y - startY;
+    // squareMode XOR Shift: um ativa, o outro inverte temporariamente
+    if (squareMode !== e.shiftKey) {
+      const size = Math.max(Math.abs(w), Math.abs(h));
+      w = size * Math.sign(w || 1);
+      h = size * Math.sign(h || 1);
+    }
+    sel = {x: startX, y: startY, w, h};
+
+  } else if (type === 'moving') {
+    // startSel já está normalizado (definido em mousedown sobre seleção existente)
+    const nx = clamp(startSel.x + dx, 0, $canvas.width  - startSel.w);
+    const ny = clamp(startSel.y + dy, 0, $canvas.height - startSel.h);
+    sel = {x: nx, y: ny, w: startSel.w, h: startSel.h};
+
+  } else if (type === 'resizing') {
+    if (squareMode !== e.shiftKey) {
+      // Constraint quadrado com âncora fixa: passa posição absoluta do mouse
+      sel = constrainSquareResize(handleId, startSel, x, y);
+    } else {
+      sel = clampSel(applyResize(handleId, dx, dy, startSel));
+    }
+  }
+
+  redraw();
+  updateSelLabel();
+}
+
+function onUp() {
+  if (!drag) return;
+  const wasDragging = drag;
+  drag = null;
+  if (sel) {
+    const s = norm(sel);
+    if (s.w < MIN_SEL || s.h < MIN_SEL) sel = null;
+    else {
+      sel = s;
+      // Snap final (garante quadrado perfeito; cobre touch sem shiftKey)
+      if (squareMode && wasDragging.type !== 'moving') sel = snapSquare(sel);
+    }
+    redraw();
+    syncUI();
+  }
+}
+
+/**
+ * Aplica o delta de arrasto para o handle específico.
+ * Linhas de lógica independentes permitem combinações (ex.: NW = top + left).
+ */
+function applyResize(id, dx, dy, s) {
+  let {x, y, w, h} = s;
+  if (id==='nw'||id==='w'||id==='sw') { x += dx; w -= dx; }
+  if (id==='ne'||id==='e'||id==='se') { w += dx;           }
+  if (id==='nw'||id==='n'||id==='ne') { y += dy; h -= dy; }
+  if (id==='sw'||id==='s'||id==='se') { h += dy;           }
+  return {x, y, w, h};
+}
+
+/**
+ * Resize com constraint quadrado — âncora fixa no canto/aresta oposta.
+ *
+ * Corners (nw/ne/se/sw): o canto oposto é imóvel; o tamanho do quadrado
+ *   é determinado pelo eixo dominante (maior delta entre mouse e âncora).
+ *
+ * Edges (n/s/e/w): a aresta oposta é imóvel; a outra dimensão é igualada
+ *   e centralizada sobre o centro original.
+ */
+function constrainSquareResize(id, s, mx, my) {
+  const cx = s.x + s.w / 2;
+  const cy = s.y + s.h / 2;
+
+  if (id === 'nw' || id === 'ne' || id === 'se' || id === 'sw') {
+    // Âncora = canto oposto da seleção de origem
+    const ax = (id === 'nw' || id === 'sw') ? s.x + s.w : s.x;
+    const ay = (id === 'nw' || id === 'ne') ? s.y + s.h : s.y;
+    const vx = mx - ax, vy = my - ay;
+    const size = Math.max(Math.abs(vx), Math.abs(vy));
+    // Sinal determinado pelo eixo dominante
+    const sign = Math.abs(vx) >= Math.abs(vy) ? Math.sign(vx || 1) : Math.sign(vy || 1);
+    return clampSel({ x: ax, y: ay, w: sign * size, h: sign * size });
+  }
+
+  // Handles de aresta: a aresta oposta é imóvel, dimensões iguais, centrado
+  if (id === 'n') {
+    const raw = (s.y + s.h) - my;             // bottom fixo
+    return clampSel({ x: cx - raw / 2, y: my, w: raw, h: raw });
+  }
+  if (id === 's') {
+    const raw = my - s.y;                      // top fixo
+    return clampSel({ x: cx - raw / 2, y: s.y, w: raw, h: raw });
+  }
+  if (id === 'e') {
+    const raw = mx - s.x;                      // left fixo
+    return clampSel({ x: s.x, y: cy - raw / 2, w: raw, h: raw });
+  }
+  // 'w': right fixo
+  const raw = (s.x + s.w) - mx;
+  return clampSel({ x: mx, y: cy - raw / 2, w: raw, h: raw });
+}
+
+/**
+ * Snap de segurança: centraliza e iguala os lados usando o menor como base.
+ * Usado no toggle do botão e no onUp (toque / casos residuais).
+ */
+function snapSquare(s) {
+  const n = norm(s);
+  const size = Math.min(n.w, n.h);
+  const cx   = n.x + n.w / 2;
+  const cy   = n.y + n.h / 2;
+  return clampSel({ x: cx - size / 2, y: cy - size / 2, w: size, h: size });
+}
+
+// ── Toggle modo quadrado ──────────────────────────────────────────────
+$btnSquare.addEventListener('click', () => {
+  squareMode = !squareMode;
+  $btnSquare.classList.toggle('on', squareMode);
+  $btnSquare.textContent = squareMode ? '◼ Quadrado' : '◻ Quadrado';
+  // Se há seleção ativa, aplica imediatamente
+  if (squareMode && sel) {
+    sel = snapSquare(sel);
+    redraw();
+    syncUI();
+  }
+});
+
+/** Mantém os dois cantos efetivos dentro do canvas. */
+function clampSel({x, y, w, h}) {
+  const x2 = x + w, y2 = y + h;
+  const cx1 = clamp(x,  0, $canvas.width ), cy1 = clamp(y,  0, $canvas.height);
+  const cx2 = clamp(x2, 0, $canvas.width ), cy2 = clamp(y2, 0, $canvas.height);
+  return {x: cx1, y: cy1, w: cx2 - cx1, h: cy2 - cy1};
+}
+
+// ── Cursor dinâmico ──────────────────────────────────────────────────
+const CURSOR = {
+  nw:'nwse-resize', ne:'nesw-resize', se:'nwse-resize', sw:'nesw-resize',
+  n:'ns-resize', s:'ns-resize', e:'ew-resize', w:'ew-resize',
+};
+
+function updateCursor(mx, my) {
+  if (!sel) { $canvas.style.cursor = 'crosshair'; return; }
+  const hd = hitHandle(mx, my, sel);
+  if (hd)               { $canvas.style.cursor = CURSOR[hd.id]; return; }
+  if (inside(mx,my,sel)) { $canvas.style.cursor = 'move';       return; }
+  $canvas.style.cursor = 'crosshair';
+}
+
+// ── Info de seleção ──────────────────────────────────────────────────
+function updateSelLabel() {
+  if (!sel) {
+    $infSel.textContent = 'sem seleção';
+    $infSel.style.color = 'var(--muted)';
+    return;
+  }
+  const s = norm(sel);
+  $infSel.textContent = `${Math.round(s.w / dispRatio)} × ${Math.round(s.h / dispRatio)} px`;
+  $infSel.style.color = 'var(--accent)';
+}
+
+function syncUI() {
+  updateSelLabel();
+  $btnClear.disabled = !sel;
+  $btnSave.disabled  = !sel;
+  if (!sel) outScale = 1.0;
+  syncResizeBar();
+}
+
+// ── Redimensionamento da saída ────────────────────────────────────────
+
+/** Retorna {w, h} da seleção em pixels naturais da imagem. */
+function getNatSel() {
+  if (!sel) return null;
+  const s = norm(sel);
+  return { w: s.w / dispRatio, h: s.h / dispRatio };
+}
+
+/** Retorna {w, h} de saída aplicando outScale sobre os pixels naturais. */
+function getOutDims() {
+  const ns = getNatSel();
+  if (!ns) return { w: 0, h: 0 };
+  return {
+    w: Math.max(1, Math.round(ns.w * outScale)),
+    h: Math.max(1, Math.round(ns.h * outScale)),
+  };
+}
+
+/** Sincroniza campos e badges da barra com o estado atual. */
+function syncResizeBar() {
+  const hasSel = !!sel;
+
+  $outW.disabled     = !hasSel;
+  $outH.disabled     = !hasSel;
+  $btnSaveSel.disabled = !hasSel;
+  document.querySelectorAll('.btn-preset').forEach(btn => { btn.disabled = !hasSel; });
+
+  if (!hasSel) {
+    $outW.value       = '';
+    $outH.value       = '';
+    $outPct.textContent = '—';
+    document.querySelectorAll('.btn-preset').forEach(btn => btn.classList.remove('active'));
+    return;
+  }
+
+  const { w, h } = getOutDims();
+  $outW.value = w;
+  $outH.value = h;
+  const pct = outScale * 100;
+  $outPct.textContent = Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(1)}%`;
+  document.querySelectorAll('.btn-preset').forEach(btn => {
+    btn.classList.toggle('active', Math.abs(outScale * 100 - parseInt(btn.dataset.pct)) < 0.5);
+  });
+}
+
+// Largura editada → calcula nova escala → atualiza altura
+$outW.addEventListener('change', () => {
+  const ns = getNatSel();
+  if (!ns) return;
+  outScale = Math.max(1, parseInt($outW.value) || 1) / ns.w;
+  syncResizeBar();
+});
+
+// Altura editada → calcula nova escala → atualiza largura
+$outH.addEventListener('change', () => {
+  const ns = getNatSel();
+  if (!ns) return;
+  outScale = Math.max(1, parseInt($outH.value) || 1) / ns.h;
+  syncResizeBar();
+});
+
+// Presets de porcentagem
+document.querySelectorAll('.btn-preset').forEach(btn => {
+  btn.addEventListener('click', () => {
+    outScale = parseInt(btn.dataset.pct) / 100;
+    syncResizeBar();
+  });
+});
+
+$btnSaveSel.addEventListener('click', saveCrop);
+
+// ── Limpar seleção ───────────────────────────────────────────────────
+$btnClear.addEventListener('click', clearSel);
+function clearSel() {
+  sel = null; drag = null; outScale = 1.0;
+  $canvas.style.cursor = 'crosshair';
+  redraw();
+  syncUI();
+}
+
+// ── Exportar recorte ─────────────────────────────────────────────────
+$btnSave.addEventListener('click', saveCrop);
+
+function saveCrop() {
+  if (!sel || !img || !origFile) return;
+  const s = norm(sel);
+  if (s.w < MIN_SEL || s.h < MIN_SEL) return;
+
+  // Converte canvas-px → pixels naturais da imagem original
+  const sx = s.x / dispRatio,  sy = s.y / dispRatio;
+  const sw = s.w / dispRatio,  sh = s.h / dispRatio;
+
+  // Dimensões de saída definidas pelo usuário (respeitando outScale)
+  const { w: outW, h: outH } = getOutDims();
+
+  // Canvas off-screen com as dimensões de saída
+  const off = document.createElement('canvas');
+  off.width  = outW;
+  off.height = outH;
+  off.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+
+  const ext    = (origFile.name.split('.').pop() || 'png').toLowerCase();
+  const mime   = EXT_MIME[ext] || 'image/png';
+  const outExt = mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
+  const base   = origFile.name.replace(/\.[^.]+$/, '');
+  const name   = `${base}-crop.${outExt}`;
+
+  // ── Hook para upload futuro ──────────────────────────────────────
+  // Se window.onCropReady estiver definido, envia o Blob e NÃO faz download.
+  if (typeof window.onCropReady === 'function') {
+    off.toBlob(blob => window.onCropReady(blob, name, mime), mime, 0.93);
+    toast(`Pronto: ${outW}×${outH} → ${name}`);
+    return;
+  }
+
+  // ── Download local ───────────────────────────────────────────────
+  const dataUrl = off.toDataURL(mime, 0.93);
+  const a = document.createElement('a');
+  a.href     = dataUrl;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  toast(`Salvo: ${outW}×${outH}px → ${name}`);
+}
+
+// ── Atalhos de teclado ────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (!img) return;
+  if (e.target.tagName === 'INPUT') return;  // não interfere com edição dos campos
+  if (e.key === 'Escape' || e.key === 'Delete') { clearSel(); return; }
+  if (e.key === 'Enter' && !$btnSave.disabled)  { saveCrop(); }
+});
+
+// ── Toast ─────────────────────────────────────────────────────────────
+let _toastTimer = null;
+function toast(msg, warn = false) {
+  $toast.textContent = msg;
+  $toast.className   = 'toast' + (warn ? ' warn' : '');
+  void $toast.offsetWidth;
+  $toast.classList.add('show');
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => $toast.classList.remove('show'), 2800);
+}
+</script>
+</body>
+</html>
