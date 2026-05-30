@@ -71,7 +71,7 @@
     .player-wrap { border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; margin-bottom:1.25rem; background:#000; }
     .player-video-area { position:relative; width:100%; aspect-ratio:16/9; background:#000; cursor:pointer; overflow:hidden; }
     .player-video-area video { width:100%; height:100%; object-fit:contain; display:block; }
-    .player-seek-row { padding:0; background:#080809; line-height:0; }
+    .player-seek-row { padding:9px 0 0; background:#080809; line-height:0; }
     #player-seek {
       -webkit-appearance:none; width:100%; height:5px;
       background:var(--border-hi); border-radius:0; outline:none;
@@ -87,8 +87,28 @@
     .player-btn { width:30px; height:30px; display:flex; align-items:center; justify-content:center; background:var(--surface-up); border:1px solid var(--border-hi); border-radius:50%; cursor:pointer; color:var(--text); flex-shrink:0; transition:background .15s; padding:0; }
     .player-btn:hover { background:var(--border-hi); }
     .player-btn:disabled { opacity:.4; cursor:not-allowed; }
-    .player-time-disp { font-family:var(--mono); font-size:12px; color:var(--text-muted); white-space:nowrap; user-select:none; }
+    .player-btn.rev-active { background:var(--accent-dim); border-color:var(--accent); color:var(--accent); }
+    .player-btn.rev-active:hover { background:var(--accent-dim); }
+    .player-time-disp { font-family:var(--mono); font-size:12px; color:var(--text-muted); white-space:nowrap; user-select:none; min-width:14ch; }
     .player-sep { width:1px; height:18px; background:var(--border); margin:0 4px; flex-shrink:0; }
+    .player-fps-wrap { display:flex; align-items:center; gap:4px; flex-shrink:0; }
+    .player-fps-sel {
+      font-family:var(--mono); font-size:11px; color:var(--text-muted);
+      background:var(--surface-up); border:1px solid var(--border);
+      border-radius:5px; padding:3px 18px 3px 7px; cursor:pointer;
+      width:auto !important; outline:none;
+      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23666677' stroke-width='1.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+      background-repeat:no-repeat; background-position:right 5px center;
+      transition:border-color .15s, color .15s;
+    }
+    .player-fps-sel:hover  { border-color:var(--border-hi); color:var(--text); }
+    .player-fps-sel:focus  { border-color:var(--accent); }
+    .player-fps-sel:disabled { opacity:.5; cursor:not-allowed; }
+    .player-fps-label { font-family:var(--mono); font-size:11px; color:var(--text-dim); user-select:none; }
+    .player-fps-dot { width:6px; height:6px; border-radius:50%; background:var(--text-dim); flex-shrink:0; transition:background .3s; }
+    .player-fps-dot.detecting { background:var(--accent); animation:fps-pulse 0.8s infinite alternate; }
+    .player-fps-dot.detected  { background:var(--success); }
+    @keyframes fps-pulse { from{opacity:1} to{opacity:.3} }
     .btn-capture-manual {
       display:flex; align-items:center; gap:7px;
       font-family:var(--sans); font-size:13px; font-weight:500;
@@ -232,12 +252,38 @@
         <input type="range" id="player-seek" min="0" max="1" step="0.001" value="0">
       </div>
       <div class="player-bar">
+        <!-- Reverse play -->
+        <button class="player-btn" id="btn-reverse" title="Reproduzir ao contrário">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="19,3 5,12 19,21"/></svg>
+        </button>
         <!-- Play/Pause -->
         <button class="player-btn" id="btn-playpause" title="Reproduzir">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
         </button>
+        <!-- Frame step -->
+        <button class="player-btn" id="btn-prev-frame" title="Frame anterior (←)">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="2.5" height="16" rx="1"/><polygon points="20,4 8,12 20,20"/></svg>
+        </button>
+        <button class="player-btn" id="btn-next-frame" title="Próximo frame (→)">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="17.5" y="4" width="2.5" height="16" rx="1"/><polygon points="4,4 16,12 4,20"/></svg>
+        </button>
+        <!-- FPS selector -->
+        <div class="player-fps-wrap">
+          <div class="player-fps-dot" id="fps-dot" title="Estado da detecção de FPS"></div>
+          <select class="player-fps-sel" id="sel-fps" title="Taxa de quadros (fps)">
+            <option value="23.976">23.976</option>
+            <option value="24">24</option>
+            <option value="25">25</option>
+            <option value="29.97">29.97</option>
+            <option value="30" selected>30</option>
+            <option value="50">50</option>
+            <option value="59.94">59.94</option>
+            <option value="60">60</option>
+          </select>
+          <span class="player-fps-label">fps</span>
+        </div>
         <!-- Tempo -->
-        <span class="player-time-disp" id="player-time">0:00 / 0:00</span>
+        <span class="player-time-disp" id="player-time">0:00.000 / 0:00</span>
         <div style="flex:1"></div>
         <!-- Mute -->
         <button class="player-btn" id="btn-mute" title="Silenciar">
@@ -263,15 +309,16 @@
     <div class="cfg-grid">
       <div class="cfg-row">
         <div class="cfg-label">Número de frames<span class="cfg-val" id="out-count">6</span></div>
-        <input type="range" id="sl-count" min="3" max="16" value="6" step="1">
+        <input type="range" id="sl-count" min="3" max="50" value="6" step="1">
       </div>
       <div class="cfg-row">
-        <div class="cfg-label">Resolução de captura</div>
+        <div class="cfg-label">Resolução de exportação</div>
         <select id="sel-res">
-          <option value="320">320×180 — leve</option>
-          <option value="640" selected>640×360 — padrão</option>
-          <option value="1280">1280×720 — HD</option>
-          <option value="1920">1920×1080 — Full HD</option>
+          <option value="320">320 px — leve</option>
+          <option value="640" selected>640 px — padrão</option>
+          <option value="1280">1280 px — HD</option>
+          <option value="1920">1920 px — Full HD</option>
+          <option value="0">Original — sem redimensionar</option>
         </select>
       </div>
       <div class="cfg-row">
@@ -324,6 +371,9 @@
   'use strict';
 
   /* ── Helpers ─────────────────────────── */
+  // Atalho local para document.getElementById — equivalente a $('id') no jQuery,
+  // mas sem dependência externa. O nome $ é um identificador JS válido (como _).
+  // Definido dentro do IIFE, não vaza para o escopo global.
   const $ = id => document.getElementById(id);
   function show(el) { el.style.display = 'block'; }
   function hide(el) { el.style.display = 'none';  }
@@ -335,6 +385,16 @@
     const sec = Math.floor(s % 60);
     if (h > 0) return `${h}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
     return `${m}:${String(sec).padStart(2,'0')}`;
+  }
+  function fmtTimePrecise(s) {
+    if (!isFinite(s) || s < 0) s = 0;
+    const h   = Math.floor(s / 3600);
+    const m   = Math.floor((s % 3600) / 60);
+    const sec = Math.floor(s % 60);
+    const ms  = Math.floor((s % 1) * 1000);
+    const msPad = String(ms).padStart(3,'0');
+    if (h > 0) return `${h}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}.${msPad}`;
+    return `${m}:${String(sec).padStart(2,'0')}.${msPad}`;
   }
   function fmtSize(b) {
     if (b >= 1073741824) return (b/1073741824).toFixed(2)+' GB';
@@ -351,6 +411,8 @@
   let selectedTime=0;
   let isSeeking  = false;
   let frames     = [];   // { dataUrl, time, manual }
+  let frameRate     = 30;   // fps — atualizado por detecção ou seleção manual
+  let reverseTimer  = null; // setTimeout handle do playback reverso
 
   const canvas = $('c');
   const ctx    = canvas.getContext('2d');
@@ -427,6 +489,10 @@
     selectedUrl = null;
     btnDl.disabled = true;
     frames = [];
+    frameRate = 30;
+    $('sel-fps').value = '30';
+    const dot = $('fps-dot');
+    dot.classList.remove('detecting','detected');
 
     destroyVideo();
     if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
@@ -455,14 +521,17 @@
 
   function destroyVideo() {
     if (!video) return;
+    stopReverse();
     video.pause();
     video.removeEventListener('timeupdate', onTimeUpdate);
     video.removeAttribute('src');
     if (video.parentNode) video.parentNode.removeChild(video);
     video = null;
     hide($('player-wrap'));
-    $('player-time').textContent = '0:00 / 0:00';
-    $('player-seek').value = 0;
+    $('player-time').textContent = '0:00.000 / 0:00';
+    const seek = $('player-seek');
+    seek.max   = 1;
+    seek.value = 0;
     updateSeekTrack(0);
   }
 
@@ -508,7 +577,11 @@
 
   /* ── Player: init ────────────────────── */
   function initPlayer() {
-    $('player-seek').value = 0;
+    const seek = $('player-seek');
+    seek.min   = 0;
+    seek.max   = video.duration;
+    seek.step  = 0.001;
+    seek.value = 0;
     updateSeekTrack(0);
     updatePlayerTime();
     setPlayIcon(true);
@@ -517,18 +590,82 @@
     video.addEventListener('timeupdate', onTimeUpdate);
     video.addEventListener('play',  () => setPlayIcon(false));
     video.addEventListener('pause', () => setPlayIcon(true));
-    video.addEventListener('ended', () => { video.currentTime = 0; setPlayIcon(true); });
+    video.addEventListener('ended', () => { stopReverse(); video.currentTime = 0; setPlayIcon(true); });
 
     show($('player-wrap'));
     setPlayerDisabled(false);
+    detectFps();
+  }
+
+  /* ── Detecção automática de FPS ──────── */
+  function detectFps() {
+    const dot = $('fps-dot');
+    const sel = $('sel-fps');
+    if (!video || !('requestVideoFrameCallback' in video)) return;
+
+    const savedTime = video.currentTime;
+    const SAMPLES   = 10;
+    const times     = [];
+    let   done      = false;
+
+    dot.classList.add('detecting');
+    sel.disabled = true;
+
+    const timeout = setTimeout(() => finish(null), 4000);
+
+    function finish(detectedFps) {
+      if (done) return;
+      done = true;
+      clearTimeout(timeout);
+      video.pause();
+      video.currentTime = savedTime;
+      sel.disabled = false;
+      dot.classList.remove('detecting');
+
+      if (detectedFps != null) {
+        const standards = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
+        const closest   = standards.reduce((p, c) =>
+          Math.abs(c - detectedFps) < Math.abs(p - detectedFps) ? c : p);
+        frameRate    = closest;
+        sel.value    = String(closest);
+        dot.classList.add('detected');
+        dot.title = `FPS detectado: ${closest}`;
+      } else {
+        dot.title = 'FPS não detectado — usando padrão selecionado';
+      }
+    }
+
+    function onFrame(now, meta) {
+      if (done) return;
+      times.push(meta.mediaTime);
+      if (times.length < SAMPLES) { video.requestVideoFrameCallback(onFrame); return; }
+
+      const intervals = [];
+      for (let i = 1; i < times.length; i++) {
+        const d = times[i] - times[i-1];
+        if (d > 0.004 && d < 0.25) intervals.push(d);
+      }
+
+      if (intervals.length >= 4) {
+        intervals.sort((a,b) => a-b);
+        const trimmed = intervals.slice(1, -1); // remove outliers
+        const avg     = trimmed.reduce((a,b) => a+b, 0) / trimmed.length;
+        finish(1 / avg);
+      } else {
+        finish(null);
+      }
+    }
+
+    video.requestVideoFrameCallback(onFrame);
+    video.play().catch(() => finish(null));
   }
 
   function onTimeUpdate() {
     if (!video) return;
-    const val = video.duration ? (video.currentTime / video.duration) : 0;
+    const pct = video.duration ? (video.currentTime / video.duration) : 0;
     if (!isSeeking) {
-      $('player-seek').value = val;
-      updateSeekTrack(val);
+      $('player-seek').value = video.currentTime;
+      updateSeekTrack(pct);
     }
     updatePlayerTime();
   }
@@ -542,7 +679,7 @@
   function updatePlayerTime() {
     const cur = video ? (video.currentTime || 0) : 0;
     const dur = video ? (video.duration  || 0) : 0;
-    $('player-time').textContent = fmtTime(cur) + ' / ' + fmtTime(dur);
+    $('player-time').textContent = fmtTimePrecise(cur) + ' / ' + fmtTime(dur);
   }
 
   function setPlayIcon(paused) {
@@ -574,7 +711,7 @@
   }
 
   function setPlayerDisabled(disabled) {
-    ['btn-playpause','btn-mute','btn-capture-frame'].forEach(id => {
+    ['btn-playpause','btn-reverse','btn-mute','btn-capture-frame','btn-prev-frame','btn-next-frame','sel-fps'].forEach(id => {
       const el = $(id); if (el) el.disabled = disabled;
     });
     const seek = $('player-seek');
@@ -587,8 +724,8 @@
   $('player-seek').addEventListener('input', () => {
     if (!video) return;
     const val = parseFloat($('player-seek').value);
-    video.currentTime = val * (video.duration || 0);
-    updateSeekTrack(val);
+    video.currentTime = val;
+    updateSeekTrack(val / (video.duration || 1));
     updatePlayerTime();
   });
   $('player-seek').addEventListener('mouseup',  () => { isSeeking = false; });
@@ -596,11 +733,13 @@
 
   $('player-video-area').addEventListener('click', () => {
     if (!video) return;
+    stopReverse();
     video.paused ? video.play() : video.pause();
   });
 
   $('btn-playpause').addEventListener('click', () => {
     if (!video) return;
+    stopReverse();
     video.paused ? video.play() : video.pause();
   });
 
@@ -610,21 +749,77 @@
     setVolIcon(video.muted);
   });
 
+  /* ── Reverse playback ────────────────── */
+  function startReverse() {
+    if (reverseTimer) return;
+    video.pause();
+    setPlayIcon(true);
+    $('btn-reverse').classList.add('rev-active');
+
+    function tick() {
+      if (!video || video.currentTime <= 0) {
+        if (video) video.currentTime = 0;
+        stopReverse();
+        return;
+      }
+      video.currentTime = Math.max(0, video.currentTime - 1 / frameRate);
+      reverseTimer = setTimeout(tick, Math.round(1000 / frameRate));
+    }
+    tick();
+  }
+
+  function stopReverse() {
+    if (reverseTimer) { clearTimeout(reverseTimer); reverseTimer = null; }
+    const btn = $('btn-reverse');
+    if (btn) btn.classList.remove('rev-active');
+  }
+
+  $('btn-reverse').addEventListener('click', () => {
+    if (!video) return;
+    if (reverseTimer) { stopReverse(); return; }
+    startReverse();
+  });
+
+  /* ── FPS selector ────────────────────── */
+  $('sel-fps').addEventListener('change', () => {
+    frameRate = parseFloat($('sel-fps').value);
+    // Marca ponto como neutro ao mudar manualmente
+    const dot = $('fps-dot');
+    dot.classList.remove('detecting','detected');
+  });
+
+  /* ── Frame step ──────────────────────── */
+  $('btn-prev-frame').addEventListener('click', () => {
+    if (!video) return;
+    stopReverse();
+    video.pause();
+    video.currentTime = Math.max(0, video.currentTime - 1 / frameRate);
+  });
+  $('btn-next-frame').addEventListener('click', () => {
+    if (!video) return;
+    stopReverse();
+    video.pause();
+    video.currentTime = Math.min(video.duration || 0, video.currentTime + 1 / frameRate);
+  });
+
   /* ── Captura manual ──────────────────── */
   $('btn-capture-frame').addEventListener('click', captureCurrentFrame);
 
   function captureCurrentFrame() {
     if (!video || video.readyState < 2) return;
 
-    captureRes = parseInt($('sel-res').value);
-    canvas.width  = captureRes;
-    canvas.height = Math.round(captureRes * 9 / 16);
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const w = video.videoWidth;
+    const h = video.videoHeight;
+    canvas.width  = w;
+    canvas.height = h;
+    ctx.drawImage(video, 0, 0, w, h);
 
     const newFrame = {
-      dataUrl: canvas.toDataURL('image/jpeg', 0.88),
+      dataUrl: canvas.toDataURL('image/jpeg', 0.92),
       time:    video.currentTime,
       manual:  true,
+      width:   w,
+      height:  h,
     };
 
     // Insere ordenado por tempo
@@ -652,7 +847,6 @@
     if (!video || !video.duration) return;
 
     const count    = parseInt(slCount.value);
-    captureRes     = parseInt($('sel-res').value);
     const startPct = parseInt(slStart.value) / 100;
     const endPct   = parseInt(slEnd.value)   / 100;
     const dur      = video.duration;
@@ -675,8 +869,10 @@
       return Math.min(Math.max(t, 0), dur - 0.05);
     });
 
-    canvas.width  = captureRes;
-    canvas.height = Math.round(captureRes * 9 / 16);
+    const nativeW = video.videoWidth  || 1280;
+    const nativeH = video.videoHeight || 720;
+    canvas.width  = nativeW;
+    canvas.height = nativeH;
 
     // Placeholders
     const phGrid = $('ph-grid');
@@ -700,7 +896,7 @@
       $('prog-fill').style.width  = Math.round((i / count) * 100) + '%';
 
       const dataUrl = await captureFrame(times[i]);
-      autoFrames.push({ dataUrl, time: times[i], manual: false });
+      autoFrames.push({ dataUrl, time: times[i], manual: false, width: nativeW, height: nativeH });
 
       const ph = $('ph-' + i);
       ph.classList.remove('loading');
@@ -732,7 +928,7 @@
         clearTimeout(timer);
         video.removeEventListener('seeked', onSeeked);
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.88));
+        resolve(canvas.toDataURL('image/jpeg', 0.92));
       };
       const onSeeked = () => finish();
       timer = setTimeout(finish, TIMEOUT);
@@ -806,11 +1002,17 @@
 
     const preview = $('thumb-preview');
     $('thumb-img').src = frame.dataUrl;
+    const exportW = parseInt($('sel-res').value) || frame.width;
+    const exportH = Math.round(exportW * frame.height / frame.width);
+    const exportLabel = exportW === frame.width
+      ? `${frame.width}×${frame.height} px (original)`
+      : `${exportW}×${exportH} px`;
     $('thumb-meta').innerHTML =
       `<span><strong>tempo</strong> ${fmtTime(frame.time)}</span>` +
-      `<span><strong>resolução</strong> ${captureRes}×${Math.round(captureRes * 9 / 16)} px</span>` +
+      `<span><strong>resolução original</strong> ${frame.width}×${frame.height} px</span>` +
+      `<span><strong>exportar em</strong> ${exportLabel}</span>` +
       `<span><strong>tipo</strong> ${frame.manual ? 'manual' : 'automático'}</span>` +
-      `<span><strong>formato</strong> JPEG 88%</span>`;
+      `<span><strong>formato</strong> JPEG 92%</span>`;
 
     show(preview);
     preview.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -819,12 +1021,30 @@
   /* ── Download ────────────────────────── */
   btnDl.addEventListener('click', () => {
     if (!selectedUrl) return;
-    const a = document.createElement('a');
-    a.href = selectedUrl;
+
+    const selectedFrame = frames.find(f => f.dataUrl === selectedUrl);
+    const srcW = selectedFrame ? selectedFrame.width  : 0;
+    const srcH = selectedFrame ? selectedFrame.height : 0;
+    const selVal = parseInt($('sel-res').value);
+    // value=0 significa "Original — sem redimensionar"
+    const exportW = (!selVal || selVal >= srcW) ? srcW : selVal;
+    const exportH = srcW ? Math.round(exportW * srcH / srcW) : srcH;
+
     const base = currentFile ? currentFile.name.replace(/\.[^.]+$/, '') : 'video';
-    const ts   = fmtTime(selectedTime).replace(':', 'm').replace(':', 'h') + 's';
-    a.download = `${base}_thumbnail_${ts}.jpg`;
-    a.click();
+    const ts   = fmtTime(selectedTime).replace(/:/g, 'm').replace(/(\d+)m(\d+)$/, '$1m$2') + 's';
+
+    const img = new Image();
+    img.onload = () => {
+      const ec = document.createElement('canvas');
+      ec.width  = exportW;
+      ec.height = exportH;
+      ec.getContext('2d').drawImage(img, 0, 0, exportW, exportH);
+      const a = document.createElement('a');
+      a.href     = ec.toDataURL('image/jpeg', 0.92);
+      a.download = `${base}_thumbnail_${ts}.jpg`;
+      a.click();
+    };
+    img.src = selectedUrl;
   });
 
 })();
