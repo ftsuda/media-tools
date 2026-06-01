@@ -1,0 +1,120 @@
+import { render, screen, fireEvent, act } from '@testing-library/react'
+import { CropLabPage } from './CropLabPage'
+import { useMediaStore } from '../../../shared/stores/mediaStore'
+import { useCropStore } from '../store/cropStore'
+
+// T042 — FileDropZone aceita imagem
+// T054 — integração: upload → selecionar → ajustar saída → baixar
+
+vi.mock('../../../shared/hooks/useMediaLoader', () => ({
+  useMediaLoader: vi.fn((file: File | null) =>
+    file
+      ? { url: 'blob:mock', type: 'image', name: file.name, revoke: vi.fn() }
+      : null,
+  ),
+}))
+
+vi.mock('../hooks/useCropCanvas', () => ({
+  useCropCanvas: vi.fn(() => ({
+    canvasRef: { current: null },
+    displayWidth: 800,
+    displayHeight: 600,
+    dispRatio: 1,
+  })),
+}))
+
+vi.mock('../hooks/useCropSelection', () => ({
+  useCropSelection: vi.fn(() => ({})),
+}))
+
+vi.mock('../hooks/useResizeHandles', () => ({
+  useResizeHandles: vi.fn(() => ({})),
+}))
+
+vi.mock('../hooks/useTouchCrop', () => ({
+  useTouchCrop: vi.fn(() => ({})),
+}))
+
+vi.mock('../utils/saveCrop', () => ({
+  saveCrop: vi.fn(),
+}))
+
+function makeImageFile() {
+  return new File(['img'], 'photo.jpg', { type: 'image/jpeg' })
+}
+
+beforeEach(() => {
+  useMediaStore.setState({ file: null, url: '', mediaType: null, dimensions: null, duration: null, sourceTool: null })
+  useCropStore.setState({ selection: null, outputSize: null, squareMode: false, outScale: 1 })
+})
+
+describe('CropLabPage', () => {
+  // T042
+  it('renderiza FileDropZone que aceita imagem antes de carregar arquivo', () => {
+    render(<CropLabPage />)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+    expect(input).toBeInTheDocument()
+    expect(input.accept).toBe('image/*')
+  })
+
+  it('exibe mensagem de drop antes de carregar arquivo', () => {
+    render(<CropLabPage />)
+    expect(screen.getByText(/arraste uma imagem/i)).toBeInTheDocument()
+  })
+
+  it('exibe canvas após carregar arquivo de imagem', async () => {
+    render(<CropLabPage />)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [makeImageFile()] } })
+    })
+
+    expect(document.querySelector('canvas')).toBeInTheDocument()
+  })
+
+  it('exibe botão trocar imagem após carregar arquivo', async () => {
+    render(<CropLabPage />)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [makeImageFile()] } })
+    })
+
+    expect(screen.getByRole('button', { name: /trocar imagem/i })).toBeInTheDocument()
+  })
+
+  it('botão trocar imagem volta à tela de upload', async () => {
+    render(<CropLabPage />)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [makeImageFile()] } })
+    })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /trocar imagem/i }))
+    })
+
+    expect(screen.getByText(/arraste uma imagem/i)).toBeInTheDocument()
+  })
+
+  // T054 — botão de download aparece quando há seleção
+  it('exibe botão baixar crop quando há seleção', async () => {
+    render(<CropLabPage />)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [makeImageFile()] } })
+    })
+
+    await act(async () => {
+      useCropStore.setState({
+        selection: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 },
+        outputSize: { width: 400, height: 400 },
+      })
+    })
+
+    expect(screen.getByRole('button', { name: /baixar crop/i })).toBeInTheDocument()
+  })
+})
