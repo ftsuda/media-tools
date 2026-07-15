@@ -71,7 +71,13 @@ export function useResizeHandles(
       const sel = getSelection()
       if (!sel) return
       const rect = canvas!.getBoundingClientRect()
-      const pt = { x: e.clientX - rect.left, y: e.clientY - rect.top }
+      // Scale CSS coords to canvas-internal coords (accounts for CSS zoom)
+      const scaleX = canvas!.width / rect.width
+      const scaleY = canvas!.height / rect.height
+      const pt = {
+        x: (e.clientX - rect.left) * scaleX,
+        y: (e.clientY - rect.top) * scaleY,
+      }
       const idx = hitTestHandle(pt, sel, { width: canvas!.width, height: canvas!.height })
       if (idx === -1) return
       e.stopPropagation()

@@ -27,7 +27,7 @@ export function AppLayout() {
         ))}
       </nav>
 
-      <main className="flex-grow-1 overflow-auto p-3">
+      <main className="flex-grow-1 overflow-auto d-flex flex-column">
         <Outlet />
       </main>
     </div>

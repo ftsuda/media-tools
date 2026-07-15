@@ -10,9 +10,10 @@ interface VideoPlayerProps {
   url: string
   videoRef?: RefObject<HTMLVideoElement | null>
   hideVideo?: boolean
+  videoMaxHeight?: string
 }
 
-export function VideoPlayer({ url, videoRef: externalRef, hideVideo = false }: VideoPlayerProps) {
+export function VideoPlayer({ url, videoRef: externalRef, hideVideo = false, videoMaxHeight }: VideoPlayerProps) {
   const { videoRef, isPlaying, currentTime, duration, isMuted, togglePlay, seek, toggleMute } =
     useVideoPlayer(url, externalRef)
   const [fps, setFps] = useState(30)
@@ -30,7 +31,15 @@ export function VideoPlayer({ url, videoRef: externalRef, hideVideo = false }: V
 
   return (
     <div className="video-player d-flex flex-column gap-2">
-      <video ref={videoRef} src={url} className="w-100" style={hideVideo ? { display: 'none' } : undefined} />
+      <video
+        ref={videoRef}
+        src={url}
+        className="w-100"
+        style={{
+          ...(hideVideo ? { display: 'none' } : {}),
+          ...(videoMaxHeight ? { maxHeight: videoMaxHeight } : {}),
+        }}
+      />
 
       <input
         type="range"

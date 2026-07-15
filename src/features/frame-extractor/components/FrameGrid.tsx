@@ -1,26 +1,35 @@
 import { useFrameExtractorStore } from '../store/frameExtractorStore'
 import { FrameItem } from './FrameItem'
 
+const BASE_W = 120
+const BASE_H = 68
+
 interface FrameGridProps {
   isExtracting?: boolean
   extractionCount?: number
+  thumbnailScale?: number
 }
 
-export function FrameGrid({ isExtracting = false, extractionCount = 0 }: FrameGridProps) {
+export function FrameGrid({ isExtracting = false, extractionCount = 0, thumbnailScale = 1 }: FrameGridProps) {
   const frames = useFrameExtractorStore((s) => s.frames)
   const selectedFrameId = useFrameExtractorStore((s) => s.selectedFrameId)
   const selectFrame = useFrameExtractorStore((s) => s.selectFrame)
 
+  const thumbW = Math.round(BASE_W * thumbnailScale)
+  const thumbH = Math.round(BASE_H * thumbnailScale)
+  const size = { width: thumbW, height: thumbH }
+
   if (frames.length === 0 && !isExtracting) return null
 
   return (
-    <div className="d-flex flex-wrap gap-2 mt-3" role="list" aria-label="Frames capturados">
+    <div className="d-flex flex-wrap gap-2" role="list" aria-label="Frames capturados">
       {frames.map((frame) => (
         <div key={frame.id} role="listitem">
           <FrameItem
             frame={frame}
             isSelected={frame.id === selectedFrameId}
             onClick={selectFrame}
+            size={size}
           />
         </div>
       ))}
@@ -33,8 +42,8 @@ export function FrameGrid({ isExtracting = false, extractionCount = 0 }: FrameGr
             aria-label="Carregando frame"
             className="rounded"
             style={{
-              width: 122,
-              height: 92,
+              width: thumbW + 2,
+              height: thumbH + 24,
               background: 'linear-gradient(90deg, #2a2a2a 25%, #3a3a3a 50%, #2a2a2a 75%)',
             }}
           />

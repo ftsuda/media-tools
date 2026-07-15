@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, type CSSProperties } from 'react'
 import { FileDropZone } from '../../../shared/components/FileDropZone'
 import { VideoPlayer } from '../../../shared/components/VideoPlayer'
+import { ZoomControls } from '../../../shared/components/ZoomControls'
 import { useMediaLoader } from '../../../shared/hooks/useMediaLoader'
 import { useMediaStore } from '../../../shared/stores/mediaStore'
 import { useTextArtStore } from '../store/textArtStore'
@@ -22,6 +23,10 @@ import { EmojiPicker } from './EmojiPicker'
 import { saveFrame } from '../utils/saveFrame'
 import type { TextOverlay, ImageOverlay, EmojiOverlay } from '../../../types'
 
+const ZOOM_MIN = 0.25
+const ZOOM_MAX = 4
+const ZOOM_STEP = 0.25
+
 export function TextArtPage() {
   const [file, setFile] = useState<File | null>(() => {
     const { file: f, sourceTool } = useMediaStore.getState()
@@ -29,6 +34,8 @@ export function TextArtPage() {
   })
   const [format, setFormat] = useState<'png' | 'jpeg'>('png')
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [naturalFit, setNaturalFit] = useState({ w: 0, h: 0 })
   const imageInputRef = useRef<HTMLInputElement>(null)
 
   const info = useMediaLoader(file)
@@ -81,11 +88,38 @@ export function TextArtPage() {
     }
   }, [info, file, setMedia, setSourceTool])
 
+  // Reset zoom when media changes
+  useEffect(() => {
+    setZoom(1)
+  }, [info])
+
+  // Track canvas natural CSS display size (only at zoom=1)
+  // Used to compute explicit dimensions when zoomed in
+  useEffect(() => {
+    if (zoom !== 1) return
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const update = () => {
+      if (canvas.offsetWidth > 0) {
+        setNaturalFit(prev =>
+          prev.w === canvas.offsetWidth && prev.h === canvas.offsetHeight
+            ? prev
+            : { w: canvas.offsetWidth, h: canvas.offsetHeight }
+        )
+      }
+    }
+    update()
+    const obs = new ResizeObserver(update)
+    obs.observe(canvas)
+    return () => obs.disconnect()
+  }, [zoom, canvasRef])
+
   function handleFile(f: File) {
     clearAll()
     clearMedia()
     setFile(f)
     setShowEmojiPicker(false)
+    setZoom(1)
   }
 
   function handleReset() {
@@ -93,6 +127,7 @@ export function TextArtPage() {
     clearMedia()
     setFile(null)
     setShowEmojiPicker(false)
+    setZoom(1)
   }
 
   async function handleSave() {
@@ -157,21 +192,30 @@ export function TextArtPage() {
 
   if (!info) {
     return (
-      <div className="container-fluid py-4">
-        <FileDropZone accept="image/*,video/*" onFile={handleFile}>
-          <div className="d-flex flex-column align-items-center justify-content-center gap-3 py-5 border border-2 border-dashed rounded text-secondary">
-            <i className="fa-solid fa-photo-film fa-3x" aria-hidden="true" />
-            <p className="mb-0">Arraste uma imagem ou vídeo ou clique para selecionar</p>
-          </div>
-        </FileDropZone>
+      <div className="h-100 d-flex align-items-center justify-content-center p-3">
+        <div style={{ width: '100%', maxWidth: 600 }}>
+          <FileDropZone accept="image/*,video/*" onFile={handleFile}>
+            <div className="d-flex flex-column align-items-center justify-content-center gap-3 py-5 border border-2 border-dashed rounded text-secondary">
+              <i className="fa-solid fa-photo-film fa-3x" aria-hidden="true" />
+              <p className="mb-0">Arraste uma imagem ou vídeo ou clique para selecionar</p>
+            </div>
+          </FileDropZone>
+        </div>
       </div>
     )
   }
 
+  // Canvas CSS style: at zoom=1 use maxWidth/maxHeight to fit container;
+  // at zoom>1 use explicit pixel dimensions for scrollable overflow
+  const canvasStyle: CSSProperties =
+    zoom === 1 || naturalFit.w === 0
+      ? { maxWidth: '100%', maxHeight: '100%', cursor: 'crosshair' }
+      : { width: naturalFit.w * zoom, height: naturalFit.h * zoom, cursor: 'crosshair' }
+
   return (
-    <div className="container-fluid py-3 d-flex flex-column gap-3">
+    <div className="h-100 d-flex flex-column px-3 pt-2" style={{ gap: 8 }}>
       {/* Toolbar */}
-      <div className="d-flex align-items-center gap-2 flex-wrap">
+      <div className="d-flex align-items-center gap-2 flex-wrap flex-shrink-0">
         <button
           type="button"
           className="btn btn-sm btn-outline-secondary"
@@ -215,123 +259,150 @@ export function TextArtPage() {
           <i className="fa-solid fa-download" aria-hidden="true" />
           {' '}Salvar frame
         </button>
+
+        <div className="ms-auto">
+          <ZoomControls
+            zoom={zoom}
+            onZoomIn={() => setZoom(z => Math.min(z + ZOOM_STEP, ZOOM_MAX))}
+            onZoomOut={() => setZoom(z => Math.max(z - ZOOM_STEP, ZOOM_MIN))}
+            onZoomReset={() => setZoom(1)}
+            min={ZOOM_MIN}
+            max={ZOOM_MAX}
+          />
+        </div>
       </div>
 
       {/* Main layout */}
-      <div className="row g-3">
-        {/* Canvas + player */}
-        <div className="col-12 col-xl-8 d-flex flex-column gap-2">
-          <canvas
-            ref={canvasRef}
-            className="d-block border rounded"
-            style={{ maxWidth: '100%', cursor: 'crosshair' }}
-            tabIndex={0}
-            aria-label="Canvas de edição"
-          />
-          {info.type === 'video' && (
-            <VideoPlayer url={info.url} videoRef={videoRef} hideVideo />
-          )}
-          {info.type === 'video' && (
-            <div className="border rounded p-2 d-flex flex-column gap-3">
-              <div>
-                <p className="small text-secondary mb-2">Trechos para gravação</p>
-                <SeekBarWithSegments
-                  duration={videoDuration}
-                  currentTime={videoCurrentTime}
-                  segments={segments}
-                  onSeek={(t) => {
-                    if (videoRef.current) videoRef.current.currentTime = t
-                  }}
-                />
-                <div className="mt-2">
-                  <SegmentEditor currentTime={videoCurrentTime} />
+      <div className="flex-grow-1" style={{ minHeight: 0 }}>
+        <div className="row g-2 h-100">
+          {/* Canvas + player */}
+          <div
+            className="col-12 col-xl-8 d-flex flex-column"
+            style={{ overflow: 'hidden', minHeight: 0 }}
+          >
+            {/* Canvas scroll area */}
+            <div className="flex-grow-1 overflow-auto" style={{ minHeight: 0 }}>
+              <canvas
+                ref={canvasRef}
+                className="d-block border rounded"
+                style={canvasStyle}
+                tabIndex={0}
+                aria-label="Canvas de edição"
+              />
+            </div>
+
+            {/* Video controls (only for video) */}
+            {info.type === 'video' && (
+              <div className="flex-shrink-0 d-flex flex-column gap-2 mt-2">
+                <VideoPlayer url={info.url} videoRef={videoRef} hideVideo />
+                <div
+                  className="border rounded p-2 d-flex flex-column gap-3 overflow-auto"
+                  style={{ maxHeight: 200 }}
+                >
+                  <div>
+                    <p className="small text-secondary mb-2">Trechos para gravação</p>
+                    <SeekBarWithSegments
+                      duration={videoDuration}
+                      currentTime={videoCurrentTime}
+                      segments={segments}
+                      onSeek={(t) => {
+                        if (videoRef.current) videoRef.current.currentTime = t
+                      }}
+                    />
+                    <div className="mt-2">
+                      <SegmentEditor currentTime={videoCurrentTime} />
+                    </div>
+                  </div>
+                  <div>
+                    <p className="small text-secondary mb-2">Gravação</p>
+                    <RecordingControls canvasRef={canvasRef} videoRef={videoRef} />
+                  </div>
                 </div>
               </div>
-              <div>
-                <p className="small text-secondary mb-2">Gravação</p>
-                <RecordingControls canvasRef={canvasRef} videoRef={videoRef} />
+            )}
+          </div>
+
+          {/* Overlay sidebar */}
+          <div
+            className="col-12 col-xl-4 d-flex flex-column gap-3 overflow-auto"
+            style={{ minHeight: 0 }}
+          >
+            {/* Add overlay buttons */}
+            <div>
+              <p className="small text-secondary mb-2">Adicionar overlay</p>
+              <div className="d-flex gap-2 flex-wrap">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-primary"
+                  onClick={handleAddText}
+                  aria-label="Adicionar texto"
+                >
+                  <i className="fa-solid fa-font me-1" aria-hidden="true" />
+                  Texto
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${showEmojiPicker ? 'btn-primary' : 'btn-outline-primary'}`}
+                  onClick={() => setShowEmojiPicker((v) => !v)}
+                  aria-label="Adicionar emoji"
+                  aria-expanded={showEmojiPicker}
+                >
+                  <i className="fa-solid fa-face-smile me-1" aria-hidden="true" />
+                  Emoji
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-primary"
+                  onClick={() => imageInputRef.current?.click()}
+                  aria-label="Adicionar imagem"
+                >
+                  <i className="fa-solid fa-image me-1" aria-hidden="true" />
+                  Imagem
+                </button>
               </div>
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/*"
+                className="d-none"
+                aria-hidden="true"
+                onChange={handleImageFile}
+              />
             </div>
-          )}
-        </div>
 
-        {/* Overlay sidebar */}
-        <div className="col-12 col-xl-4 d-flex flex-column gap-3">
-          {/* Add overlay buttons */}
-          <div>
-            <p className="small text-secondary mb-2">Adicionar overlay</p>
-            <div className="d-flex gap-2 flex-wrap">
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-primary"
-                onClick={handleAddText}
-                aria-label="Adicionar texto"
-              >
-                <i className="fa-solid fa-font me-1" aria-hidden="true" />
-                Texto
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm ${showEmojiPicker ? 'btn-primary' : 'btn-outline-primary'}`}
-                onClick={() => setShowEmojiPicker((v) => !v)}
-                aria-label="Adicionar emoji"
-                aria-expanded={showEmojiPicker}
-              >
-                <i className="fa-solid fa-face-smile me-1" aria-hidden="true" />
-                Emoji
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-primary"
-                onClick={() => imageInputRef.current?.click()}
-                aria-label="Adicionar imagem"
-              >
-                <i className="fa-solid fa-image me-1" aria-hidden="true" />
-                Imagem
-              </button>
+            {/* Emoji picker */}
+            {showEmojiPicker && (
+              <div className="border rounded p-2">
+                <EmojiPicker onSelect={handleSelectEmoji} />
+              </div>
+            )}
+
+            {/* Overlay list */}
+            <div className="border rounded">
+              <p className="small text-secondary mb-0 px-2 pt-2">Camadas</p>
+              <OverlayList />
             </div>
-            <input
-              ref={imageInputRef}
-              type="file"
-              accept="image/*"
-              className="d-none"
-              aria-hidden="true"
-              onChange={handleImageFile}
-            />
+
+            {/* Selected overlay form */}
+            {selectedOverlay?.type === 'text' && (
+              <div className="border rounded">
+                <p className="small text-secondary mb-0 px-2 pt-2">Editar texto</p>
+                <TextOverlayForm overlay={selectedOverlay as TextOverlay} videoCurrentTime={videoCurrentTime} />
+              </div>
+            )}
+            {selectedOverlay?.type === 'image' && (
+              <div className="border rounded">
+                <p className="small text-secondary mb-0 px-2 pt-2">Editar imagem</p>
+                <ImageOverlayForm overlay={selectedOverlay as ImageOverlay} videoCurrentTime={videoCurrentTime} />
+              </div>
+            )}
+            {selectedOverlay?.type === 'emoji' && (
+              <div className="border rounded">
+                <p className="small text-secondary mb-0 px-2 pt-2">Editar emoji</p>
+                <EmojiOverlayForm overlay={selectedOverlay as EmojiOverlay} videoCurrentTime={videoCurrentTime} />
+              </div>
+            )}
           </div>
-
-          {/* Emoji picker */}
-          {showEmojiPicker && (
-            <div className="border rounded p-2">
-              <EmojiPicker onSelect={handleSelectEmoji} />
-            </div>
-          )}
-
-          {/* Overlay list */}
-          <div className="border rounded">
-            <p className="small text-secondary mb-0 px-2 pt-2">Camadas</p>
-            <OverlayList />
-          </div>
-
-          {/* Selected overlay form */}
-          {selectedOverlay?.type === 'text' && (
-            <div className="border rounded">
-              <p className="small text-secondary mb-0 px-2 pt-2">Editar texto</p>
-              <TextOverlayForm overlay={selectedOverlay as TextOverlay} videoCurrentTime={videoCurrentTime} />
-            </div>
-          )}
-          {selectedOverlay?.type === 'image' && (
-            <div className="border rounded">
-              <p className="small text-secondary mb-0 px-2 pt-2">Editar imagem</p>
-              <ImageOverlayForm overlay={selectedOverlay as ImageOverlay} videoCurrentTime={videoCurrentTime} />
-            </div>
-          )}
-          {selectedOverlay?.type === 'emoji' && (
-            <div className="border rounded">
-              <p className="small text-secondary mb-0 px-2 pt-2">Editar emoji</p>
-              <EmojiOverlayForm overlay={selectedOverlay as EmojiOverlay} videoCurrentTime={videoCurrentTime} />
-            </div>
-          )}
         </div>
       </div>
     </div>

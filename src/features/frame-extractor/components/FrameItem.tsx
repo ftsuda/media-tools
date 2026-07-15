@@ -5,9 +5,12 @@ interface FrameItemProps {
   frame: Frame
   isSelected: boolean
   onClick: (id: string) => void
+  size?: { width: number; height: number }
 }
 
-export function FrameItem({ frame, isSelected, onClick }: FrameItemProps) {
+export function FrameItem({ frame, isSelected, onClick, size }: FrameItemProps) {
+  const w = size?.width ?? 120
+  const h = size?.height ?? 68
   return (
     <button
       type="button"
@@ -21,7 +24,7 @@ export function FrameItem({ frame, isSelected, onClick }: FrameItemProps) {
         src={frame.dataUrl}
         alt={`Frame em ${formatTime(frame.time)}`}
         className="d-block"
-        style={{ width: 120, height: 68, objectFit: 'cover' }}
+        style={{ width: w, height: h, objectFit: 'cover' }}
       />
       <div className="d-flex justify-content-between align-items-center mt-1 px-1">
         <span className="font-monospace" style={{ fontSize: 10 }}>{formatTime(frame.time)}</span>

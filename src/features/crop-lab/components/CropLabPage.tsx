@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { FileDropZone } from '../../../shared/components/FileDropZone'
+import { ZoomControls } from '../../../shared/components/ZoomControls'
 import { useMediaLoader } from '../../../shared/hooks/useMediaLoader'
 import { useMediaStore } from '../../../shared/stores/mediaStore'
 import { useCropStore } from '../store/cropStore'
@@ -13,11 +14,16 @@ import { ScalePresets } from './ScalePresets'
 import { VerticalPresets } from './VerticalPresets'
 import { saveCrop } from '../utils/saveCrop'
 
+const ZOOM_MIN = 0.25
+const ZOOM_MAX = 4
+const ZOOM_STEP = 0.25
+
 export function CropLabPage() {
   const [file, setFile] = useState<File | null>(() => {
     const { file: f, sourceTool } = useMediaStore.getState()
     return sourceTool === 'crop' ? f : null
   })
+  const [zoom, setZoom] = useState(1)
   const naturalSizeRef = useRef({ width: 0, height: 0 })
 
   const info = useMediaLoader(file)
@@ -50,16 +56,23 @@ export function CropLabPage() {
     img.src = info.url
   }, [info])
 
+  // Reset zoom when image changes
+  useEffect(() => {
+    setZoom(1)
+  }, [info])
+
   function handleFile(f: File) {
     clearCrop()
     clearMedia()
     setFile(f)
+    setZoom(1)
   }
 
   function handleReset() {
     clearCrop()
     clearMedia()
     setFile(null)
+    setZoom(1)
   }
 
   async function handleDownload() {
@@ -76,13 +89,15 @@ export function CropLabPage() {
 
   if (!info) {
     return (
-      <div className="container-fluid py-4">
-        <FileDropZone accept="image/*" onFile={handleFile}>
-          <div className="d-flex flex-column align-items-center justify-content-center gap-3 py-5 border border-2 border-dashed rounded text-secondary">
-            <i className="fa-solid fa-image fa-3x" aria-hidden="true" />
-            <p className="mb-0">Arraste uma imagem ou clique para selecionar</p>
-          </div>
-        </FileDropZone>
+      <div className="h-100 d-flex align-items-center justify-content-center p-3">
+        <div style={{ width: '100%', maxWidth: 600 }}>
+          <FileDropZone accept="image/*" onFile={handleFile}>
+            <div className="d-flex flex-column align-items-center justify-content-center gap-3 py-5 border border-2 border-dashed rounded text-secondary">
+              <i className="fa-solid fa-image fa-3x" aria-hidden="true" />
+              <p className="mb-0">Arraste uma imagem ou clique para selecionar</p>
+            </div>
+          </FileDropZone>
+        </div>
       </div>
     )
   }
@@ -91,8 +106,9 @@ export function CropLabPage() {
   const nh = naturalSizeRef.current.height
 
   return (
-    <div className="container-fluid py-3 d-flex flex-column gap-3">
-      <div className="d-flex align-items-center gap-2 flex-wrap">
+    <div className="h-100 d-flex flex-column px-3 py-2" style={{ gap: 8 }}>
+      {/* Toolbar */}
+      <div className="d-flex align-items-center gap-2 flex-wrap flex-shrink-0">
         <button
           type="button"
           className="btn btn-sm btn-outline-secondary"
@@ -113,16 +129,32 @@ export function CropLabPage() {
             {' '}Baixar crop
           </button>
         )}
+
+        <div className="ms-auto">
+          <ZoomControls
+            zoom={zoom}
+            onZoomIn={() => setZoom(z => Math.min(z + ZOOM_STEP, ZOOM_MAX))}
+            onZoomOut={() => setZoom(z => Math.max(z - ZOOM_STEP, ZOOM_MIN))}
+            onZoomReset={() => setZoom(1)}
+            min={ZOOM_MIN}
+            max={ZOOM_MAX}
+          />
+        </div>
       </div>
 
-      <CropCanvas
-        canvasRef={canvasRef}
-        width={displayWidth}
-        height={displayHeight}
-      />
+      {/* Canvas area — scrollable when zoomed */}
+      <div className="flex-grow-1 overflow-auto" style={{ minHeight: 0 }}>
+        <CropCanvas
+          canvasRef={canvasRef}
+          width={displayWidth}
+          height={displayHeight}
+          zoom={zoom}
+        />
+      </div>
 
+      {/* Crop controls */}
       {selection && (
-        <div className="d-flex flex-column gap-2">
+        <div className="d-flex flex-column gap-2 flex-shrink-0">
           <div className="d-flex align-items-center gap-2 flex-wrap">
             <VerticalPresets selection={selection} dispRatio={dispRatio} />
           </div>
