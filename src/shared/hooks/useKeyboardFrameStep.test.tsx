@@ -2,7 +2,7 @@ import { renderHook } from '@testing-library/react'
 import { act } from '@testing-library/react'
 import { useKeyboardFrameStep } from './useKeyboardFrameStep'
 
-// Setas ← → percorrem frames com o vídeo pausado
+// Setas ← → percorrem frames; se o vídeo estiver tocando, pausa no instante
 
 function makeVideoRef(paused = true) {
   const video = document.createElement('video')
@@ -42,14 +42,29 @@ describe('useKeyboardFrameStep', () => {
     expect(stepForward).not.toHaveBeenCalled()
   })
 
-  it('não faz nada com o vídeo em reprodução', () => {
+  it('com o vídeo em reprodução, pausa no instante e já avança o frame', () => {
     const stepForward = vi.fn()
-    renderHook(() => useKeyboardFrameStep(makeVideoRef(false), stepForward, vi.fn()))
+    const videoRef = makeVideoRef(false)
+    const pause = vi.spyOn(videoRef.current, 'pause')
+    renderHook(() => useKeyboardFrameStep(videoRef, stepForward, vi.fn()))
 
     const event = pressKey('ArrowRight')
 
-    expect(stepForward).not.toHaveBeenCalled()
-    expect(event.defaultPrevented).toBe(false)
+    expect(pause).toHaveBeenCalledTimes(1)
+    expect(stepForward).toHaveBeenCalledTimes(1)
+    expect(event.defaultPrevented).toBe(true)
+  })
+
+  it('com o vídeo pausado, não chama pause novamente', () => {
+    const stepForward = vi.fn()
+    const videoRef = makeVideoRef()
+    const pause = vi.spyOn(videoRef.current, 'pause')
+    renderHook(() => useKeyboardFrameStep(videoRef, stepForward, vi.fn()))
+
+    pressKey('ArrowRight')
+
+    expect(pause).not.toHaveBeenCalled()
+    expect(stepForward).toHaveBeenCalledTimes(1)
   })
 
   it('ignora eventos já tratados (defaultPrevented)', () => {

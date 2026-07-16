@@ -143,17 +143,19 @@ describe('VideoPlayer — navegação por teclado (setas)', () => {
     expect(vid.currentTime).toBeCloseTo(1 - 1 / 30, 5)
   })
 
-  it('setas não interferem com o vídeo em reprodução', async () => {
+  it('setas com o vídeo em reprodução pausam e já avançam o frame', async () => {
     render(<VideoPlayer url="blob:test" />)
     const vid = video()
     Object.defineProperty(vid, 'duration', { value: 60, configurable: true })
     Object.defineProperty(vid, 'paused', { value: false, configurable: true })
+    const pause = vi.spyOn(vid, 'pause')
     vid.currentTime = 1
 
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true, bubbles: true }))
     })
 
-    expect(vid.currentTime).toBe(1)
+    expect(pause).toHaveBeenCalled()
+    expect(vid.currentTime).toBeCloseTo(1 + 1 / 30, 5)
   })
 })

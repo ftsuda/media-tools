@@ -2,9 +2,10 @@ import { useEffect, type RefObject } from 'react'
 import { isEditableTarget } from '../utils/isEditableTarget'
 
 /**
- * Navegação frame a frame com as setas ← → do teclado, com o vídeo pausado.
+ * Navegação frame a frame com as setas ← → do teclado.
+ * Se o vídeo estiver em reprodução, ele é pausado no mesmo instante e o
+ * frame já avança/retrocede — facilita achar o ponto exato de um trecho.
  * Não interfere quando:
- * - o vídeo está em reprodução (setas só funcionam pausado);
  * - o evento já foi tratado (ex.: nudge de overlays no canvas do TextArt);
  * - o foco está em um campo de formulário (inputs, sliders, selects);
  * - há modificadores (Ctrl/Alt/Shift/Meta) pressionados.
@@ -22,7 +23,8 @@ export function useKeyboardFrameStep(
       if (isEditableTarget(e.target)) return
 
       const video = videoRef.current
-      if (!video || !video.paused) return
+      if (!video) return
+      if (!video.paused) video.pause()
 
       e.preventDefault()
       if (e.key === 'ArrowRight') {
