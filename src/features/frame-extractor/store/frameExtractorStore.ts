@@ -1,13 +1,22 @@
 import { create } from 'zustand'
-import type { Frame } from '../../../types'
+import type { Frame, Segment, RecordingState } from '../../../types'
 
 interface FrameExtractorState {
   frames: Frame[]
   selectedFrameId: string | null
+  checkedIds: string[]
+  segments: Segment[]
+  recordingState: RecordingState
   addFrame: (frame: Omit<Frame, 'id'>) => void
   selectFrame: (id: string) => void
   removeFrame: (id: string) => void
   clearFrames: () => void
+  toggleChecked: (id: string) => void
+  clearChecked: () => void
+  addSegment: (segment: Segment) => void
+  removeSegment: (index: number) => void
+  clearSegments: () => void
+  setRecordingState: (state: RecordingState) => void
 }
 
 function generateId(): string {
@@ -17,6 +26,9 @@ function generateId(): string {
 export const useFrameExtractorStore = create<FrameExtractorState>()((set) => ({
   frames: [],
   selectedFrameId: null,
+  checkedIds: [],
+  segments: [],
+  recordingState: 'idle',
 
   addFrame: (frame) =>
     set((state) => {
@@ -28,7 +40,28 @@ export const useFrameExtractorStore = create<FrameExtractorState>()((set) => ({
   selectFrame: (id) => set({ selectedFrameId: id }),
 
   removeFrame: (id) =>
-    set((state) => ({ frames: state.frames.filter((f) => f.id !== id) })),
+    set((state) => ({
+      frames: state.frames.filter((f) => f.id !== id),
+      checkedIds: state.checkedIds.filter((c) => c !== id),
+    })),
 
-  clearFrames: () => set({ frames: [], selectedFrameId: null }),
+  clearFrames: () => set({ frames: [], selectedFrameId: null, checkedIds: [] }),
+
+  toggleChecked: (id) =>
+    set((state) => ({
+      checkedIds: state.checkedIds.includes(id)
+        ? state.checkedIds.filter((c) => c !== id)
+        : [...state.checkedIds, id],
+    })),
+
+  clearChecked: () => set({ checkedIds: [] }),
+
+  addSegment: (segment) => set((state) => ({ segments: [...state.segments, segment] })),
+
+  removeSegment: (index) =>
+    set((state) => ({ segments: state.segments.filter((_, i) => i !== index) })),
+
+  clearSegments: () => set({ segments: [], recordingState: 'idle' }),
+
+  setRecordingState: (recordingState) => set({ recordingState }),
 }))

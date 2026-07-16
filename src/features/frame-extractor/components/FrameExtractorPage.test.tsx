@@ -16,6 +16,16 @@ vi.mock('../hooks/useAutoExtraction', () => ({
 vi.mock('../utils/downloadFrame', () => ({
   downloadFrame: vi.fn(),
 }))
+
+const navigateMock = vi.hoisted(() => vi.fn())
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => navigateMock,
+}))
+
+const sendMediaToToolMock = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('../../../shared/utils/sendMediaToTool', () => ({
+  sendMediaToTool: sendMediaToToolMock,
+}))
 vi.mock('../../../shared/hooks/useMediaLoader', () => ({
   useMediaLoader: vi.fn((file: File | null) =>
     file
@@ -31,6 +41,8 @@ function makeVideoFile() {
 beforeEach(() => {
   useFrameExtractorStore.setState({ frames: [], selectedFrameId: null })
   useMediaStore.setState({ file: null, url: '', mediaType: null, dimensions: null, duration: null, sourceTool: null })
+  navigateMock.mockClear()
+  sendMediaToToolMock.mockClear()
 })
 
 describe('FrameExtractorPage', () => {
@@ -112,5 +124,100 @@ describe('FrameExtractorPage', () => {
     })
 
     expect(screen.getByText(/arraste um vídeo/i)).toBeInTheDocument()
+  })
+
+  // Fase A — envio de frame para outras ferramentas
+  it('exibe botões de envio quando há frame selecionado', async () => {
+    render(<FrameExtractorPage />)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [makeVideoFile()] } })
+    })
+
+    const frame = { id: 'f1', time: 1, dataUrl: 'data:image/jpeg;base64,eA==', source: 'auto' as const }
+    await act(async () => {
+      useFrameExtractorStore.setState({ frames: [frame], selectedFrameId: 'f1' })
+    })
+
+    expect(screen.getByRole('button', { name: /enviar frame para croplab/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /enviar frame para textart/i })).toBeInTheDocument()
+  })
+
+  it('enviar para CropLab envia o frame e navega', async () => {
+    render(<FrameExtractorPage />)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [makeVideoFile()] } })
+    })
+
+    const frame = { id: 'f1', time: 1, dataUrl: 'data:image/jpeg;base64,eA==', source: 'auto' as const }
+    await act(async () => {
+      useFrameExtractorStore.setState({ frames: [frame], selectedFrameId: 'f1' })
+    })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /enviar frame para croplab/i }))
+    })
+
+    expect(sendMediaToToolMock).toHaveBeenCalledWith(
+      expect.objectContaining({ mediaType: 'image', origin: 'frame' }),
+      'crop',
+    )
+    expect(navigateMock).toHaveBeenCalledWith('/crop')
+  })
+
+  it('enviar para TextArt navega para /textart', async () => {
+    render(<FrameExtractorPage />)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [makeVideoFile()] } })
+    })
+
+    const frame = { id: 'f1', time: 1, dataUrl: 'data:image/jpeg;base64,eA==', source: 'auto' as const }
+    await act(async () => {
+      useFrameExtractorStore.setState({ frames: [frame], selectedFrameId: 'f1' })
+    })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /enviar frame para textart/i }))
+    })
+
+    expect(sendMediaToToolMock).toHaveBeenCalledWith(expect.anything(), 'textart')
+    expect(navigateMock).toHaveBeenCalledWith('/textart')
+  })
+
+  // Trechos de vídeo — toggle abre a seção de segmentos/gravação
+  it('botão Trechos abre a seção de trechos do vídeo', async () => {
+    render(<FrameExtractorPage />)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [makeVideoFile()] } })
+    })
+
+    const toggle = screen.getByRole('button', { name: /trechos do vídeo/i })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+    await act(async () => {
+      fireEvent.click(toggle)
+    })
+
+    expect(screen.getByRole('button', { name: /salvar trecho/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /adicionar segmento/i })).toBeInTheDocument()
+  })
+
+  // Fase A — frames continuam acessíveis sem vídeo carregado
+  it('mantém grid de frames acessível quando não há vídeo mas há frames', () => {
+    const frame = { id: 'f1', time: 1, dataUrl: 'data:image/jpeg;base64,eA==', source: 'manual' as const }
+    useFrameExtractorStore.setState({ frames: [frame], selectedFrameId: 'f1' })
+
+    render(<FrameExtractorPage />)
+
+    expect(screen.getByRole('list', { name: /frames capturados/i })).toBeInTheDocument()
+    expect(screen.getByText(/frames capturados continuam disponíveis/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /enviar frame para croplab/i })).toBeInTheDocument()
   })
 })

@@ -1,6 +1,7 @@
 import { useState, useEffect, type RefObject } from 'react'
 import { useVideoPlayer } from '../hooks/useVideoPlayer'
 import { useFrameStep } from '../hooks/useFrameStep'
+import { useKeyboardFrameStep } from '../hooks/useKeyboardFrameStep'
 import { useReversePlayback } from '../hooks/useReversePlayback'
 import { useFpsDetection } from '../hooks/useFpsDetection'
 import { formatTime } from '../utils/formatTime'
@@ -18,6 +19,8 @@ export function VideoPlayer({ url, videoRef: externalRef, hideVideo = false, vid
     useVideoPlayer(url, externalRef)
   const [fps, setFps] = useState(30)
   const { stepForward, stepBackward } = useFrameStep(videoRef, fps)
+  // Setas ← → percorrem frames quando o vídeo está pausado
+  useKeyboardFrameStep(videoRef, stepForward, stepBackward)
   const { isReversing, startReverse, stopReverse } = useReversePlayback(videoRef, fps)
   const { detectedFps, isDetecting } = useFpsDetection(videoRef)
 

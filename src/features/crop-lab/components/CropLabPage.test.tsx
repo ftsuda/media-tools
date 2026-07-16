@@ -35,8 +35,22 @@ vi.mock('../hooks/useTouchCrop', () => ({
   useTouchCrop: vi.fn(() => ({})),
 }))
 
+const renderCropMock = vi.hoisted(() =>
+  vi.fn(async () => ({ blob: new Blob(['x'], { type: 'image/jpeg' }), filename: 'photo-crop.jpg' })),
+)
 vi.mock('../utils/saveCrop', () => ({
   saveCrop: vi.fn(),
+  renderCrop: renderCropMock,
+}))
+
+const navigateMock = vi.hoisted(() => vi.fn())
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => navigateMock,
+}))
+
+const sendMediaToToolMock = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('../../../shared/utils/sendMediaToTool', () => ({
+  sendMediaToTool: sendMediaToToolMock,
 }))
 
 function makeImageFile() {
@@ -46,6 +60,9 @@ function makeImageFile() {
 beforeEach(() => {
   useMediaStore.setState({ file: null, url: '', mediaType: null, dimensions: null, duration: null, sourceTool: null })
   useCropStore.setState({ selection: null, outputSize: null, squareMode: false, outScale: 1 })
+  navigateMock.mockClear()
+  sendMediaToToolMock.mockClear()
+  renderCropMock.mockClear()
 })
 
 describe('CropLabPage', () => {
@@ -116,5 +133,48 @@ describe('CropLabPage', () => {
     })
 
     expect(screen.getByRole('button', { name: /baixar crop/i })).toBeInTheDocument()
+  })
+
+  // Fase A — envio do crop para o TextArt
+  it('exibe botão enviar para TextArt quando há seleção', async () => {
+    render(<CropLabPage />)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [makeImageFile()] } })
+    })
+
+    await act(async () => {
+      useCropStore.setState({ selection: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 } })
+    })
+
+    expect(screen.getByRole('button', { name: /enviar crop para textart/i })).toBeInTheDocument()
+  })
+
+  it('enviar para TextArt renderiza o crop, envia e navega', async () => {
+    render(<CropLabPage />)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [makeImageFile()] } })
+    })
+
+    await act(async () => {
+      useCropStore.setState({
+        selection: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 },
+        outputSize: { width: 400, height: 400 },
+      })
+    })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /enviar crop para textart/i }))
+    })
+
+    expect(renderCropMock).toHaveBeenCalled()
+    expect(sendMediaToToolMock).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'photo-crop.jpg', mediaType: 'image', origin: 'crop' }),
+      'textart',
+    )
+    expect(navigateMock).toHaveBeenCalledWith('/textart')
   })
 })

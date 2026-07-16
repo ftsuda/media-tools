@@ -4,6 +4,7 @@ import type { MediaInfo } from '../../../shared/hooks/useMediaLoader'
 import { useCropStore } from '../store/cropStore'
 import type { CropSelection } from '../../../types'
 import { drawThirdsGrid } from '../utils/drawThirdsGrid'
+import { buildFilter } from '../utils/buildFilter'
 
 export interface UseCropCanvasReturn {
   canvasRef: RefObject<HTMLCanvasElement | null>
@@ -73,6 +74,7 @@ export function useCropCanvas(info: MediaInfo | null): UseCropCanvasReturn {
   const [displayHeight, setDisplayHeight] = useState(0)
   const [dispRatio, setDispRatio] = useState(1)
   const selection = useCropStore((s) => s.selection)
+  const adjustments = useCropStore((s) => s.adjustments)
 
   useEffect(() => {
     if (!info || info.type !== 'image') {
@@ -105,9 +107,11 @@ export function useCropCanvas(info: MediaInfo | null): UseCropCanvasReturn {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.filter = buildFilter(adjustments)
     ctx.drawImage(img, 0, 0, displayWidth, displayHeight)
+    ctx.filter = 'none'
     if (selection) drawSelectionOverlay(ctx, selection, displayWidth, displayHeight)
-  }, [displayWidth, displayHeight, selection])
+  }, [displayWidth, displayHeight, selection, adjustments])
 
   return { canvasRef, displayWidth, displayHeight, dispRatio }
 }

@@ -1,19 +1,16 @@
 import { useEffect, useRef } from 'react'
 import { useTextArtStore } from '../store/textArtStore'
 import { indexedDBService } from '../../../shared/services/indexedDBService'
+import { openMediaToolsDb, OVERLAY_STORE, SEGMENT_STORE } from '../../../shared/services/mediaToolsDb'
 import type { Overlay, Segment } from '../../../types'
 
-const DB_NAME = 'media-tools'
-const DB_VERSION = 1
-const OVERLAY_STORE = 'overlays'
-const SEGMENT_STORE = 'segments'
 const DEBOUNCE_MS = 1000
 
 let dbReady = false
 
 async function ensureDb() {
   if (dbReady) return
-  await indexedDBService.open(DB_NAME, DB_VERSION, [OVERLAY_STORE, SEGMENT_STORE])
+  await openMediaToolsDb()
   dbReady = true
 }
 

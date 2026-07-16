@@ -6,6 +6,14 @@ Object.assign(URL, {
   revokeObjectURL: vi.fn(),
 })
 
+// jsdom não implementa ResizeObserver (usado pelo TextArtPage para medir o canvas)
+class ResizeObserverStub {
+  observe = vi.fn()
+  unobserve = vi.fn()
+  disconnect = vi.fn()
+}
+globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver
+
 // jsdom não implementa reprodução de mídia
 HTMLVideoElement.prototype.play = vi.fn().mockResolvedValue(undefined)
 HTMLVideoElement.prototype.pause = vi.fn()

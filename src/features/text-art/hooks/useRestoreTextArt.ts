@@ -1,15 +1,11 @@
 import { indexedDBService } from '../../../shared/services/indexedDBService'
+import { openMediaToolsDb, OVERLAY_STORE, SEGMENT_STORE } from '../../../shared/services/mediaToolsDb'
 import { useTextArtStore } from '../store/textArtStore'
 import type { Overlay, Segment } from '../../../types'
 
-const DB_NAME = 'media-tools'
-const DB_VERSION = 1
-const OVERLAY_STORE = 'overlays'
-const SEGMENT_STORE = 'segments'
-
 export function useRestoreTextArt() {
   async function restore() {
-    await indexedDBService.open(DB_NAME, DB_VERSION, [OVERLAY_STORE, SEGMENT_STORE])
+    await openMediaToolsDb()
 
     const overlays = await indexedDBService.get<Overlay[]>(OVERLAY_STORE, 'current')
     if (overlays && Array.isArray(overlays)) {

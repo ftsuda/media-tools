@@ -1,3 +1,5 @@
 export { useCaptureFrame } from './useCaptureFrame'
 export { useManualCapture } from './useManualCapture'
 export { useAutoExtraction } from './useAutoExtraction'
+export { useClipRecorder } from './useClipRecorder'
+export { useGifExport } from './useGifExport'

@@ -30,9 +30,10 @@ function makeMockCanvas() {
   const toBlob = vi.fn((cb: BlobCallback, _mime: string) =>
     cb(new Blob(['x'], { type: 'image/jpeg' })),
   )
-  const getContext = vi.fn(() => ({ drawImage }))
+  const ctx = { drawImage } as unknown as CanvasRenderingContext2D
+  const getContext = vi.fn(() => ctx)
   const canvas = { width: 0, height: 0, getContext, toBlob } as unknown as HTMLCanvasElement
-  return { canvas, drawImage, toBlob }
+  return { canvas, ctx, drawImage, toBlob }
 }
 
 describe('saveCrop', () => {
@@ -54,6 +55,29 @@ describe('saveCrop', () => {
     )
 
     expect(toBlob).toHaveBeenCalledWith(expect.any(Function), 'image/jpeg', 0.93)
+    spy.mockRestore()
+    restore()
+  })
+
+  it('usa reamostragem de alta qualidade no redimensionamento', async () => {
+    const restore = patchImage(1000, 1000)
+    const { canvas, ctx } = makeMockCanvas()
+    const originalCreate = document.createElement.bind(document)
+    const spy = vi.spyOn(document, 'createElement').mockImplementation((tag) => {
+      if (tag === 'canvas') return canvas
+      return originalCreate(tag as keyof HTMLElementTagNameMap)
+    })
+
+    await saveCrop(
+      'data:image/jpeg;base64,abc',
+      { x: 0, y: 0, width: 0.5, height: 0.5 },
+      1000, 1000,
+      { width: 1000, height: 1000 },
+      'photo.jpg',
+    )
+
+    expect(ctx.imageSmoothingEnabled).toBe(true)
+    expect(ctx.imageSmoothingQuality).toBe('high')
     spy.mockRestore()
     restore()
   })

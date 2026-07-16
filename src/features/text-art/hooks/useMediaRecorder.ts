@@ -2,23 +2,7 @@ import { useRef } from 'react'
 import type { RefObject } from 'react'
 import { useTextArtStore } from '../store/textArtStore'
 import { downloadBlob } from '../../../shared/utils/download'
-
-const MIME_PRIORITY = [
-  'video/mp4;codecs=avc1,mp4a.40.2',
-  'video/mp4',
-  'video/webm;codecs=vp9,opus',
-  'video/webm;codecs=vp8,opus',
-  'video/webm',
-]
-
-function getSupportedMime(): string {
-  for (const mime of MIME_PRIORITY) {
-    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mime)) {
-      return mime
-    }
-  }
-  return 'video/webm'
-}
+import { getSupportedRecorderMime } from '../../../shared/utils/recorderMime'
 
 type AudioRouting = {
   ctx: AudioContext
@@ -33,6 +17,7 @@ export function useMediaRecorder(
   const mrRef = useRef<MediaRecorder | null>(null)
   const chunksRef = useRef<Blob[]>([])
   const cleanupRef = useRef<(() => void) | null>(null)
+  const releaseRef = useRef<(() => void) | null>(null)
   // Reused across recordings — createMediaElementSource can only be called once per element
   const audioRoutingRef = useRef<AudioRouting | null>(null)
 
@@ -63,10 +48,20 @@ export function useMediaRecorder(
 
   function stopRecording() {
     const mr = mrRef.current
-    if (!mr || mr.state === 'inactive') return
+    if (!mr) return
 
     cleanupRef.current?.()
     cleanupRef.current = null
+
+    if (mr.state === 'inactive') {
+      // Parou antes de a reprodução começar (seek em andamento):
+      // o gravador nunca iniciou, então só libera o stream do canvas
+      releaseRef.current?.()
+      releaseRef.current = null
+      mrRef.current = null
+      useTextArtStore.getState().setRecordingState('idle')
+      return
+    }
 
     useTextArtStore.getState().setRecordingState('stopping')
     mr.stop()
@@ -84,7 +79,7 @@ export function useMediaRecorder(
       if (audioTrack) stream.addTrack(audioTrack)
     }
 
-    const mimeType = getSupportedMime()
+    const mimeType = getSupportedRecorderMime()
     let mr: MediaRecorder
     try {
       mr = new MediaRecorder(stream, {
@@ -111,18 +106,35 @@ export function useMediaRecorder(
       downloadBlob(blob, `recording.${ext}`)
       // Stop only the canvas video track; audio routing stays alive for future recordings
       for (const track of stream.getVideoTracks()) track.stop()
+      releaseRef.current = null
       useTextArtStore.getState().setRecordingState('idle')
     }
     mr.onerror = () => {
       for (const track of stream.getVideoTracks()) track.stop()
+      releaseRef.current = null
       useTextArtStore.getState().setRecordingState('idle')
     }
 
     mrRef.current = mr
+    releaseRef.current = () => {
+      for (const track of stream.getVideoTracks()) track.stop()
+    }
     useTextArtStore.getState().setRecordingState('recording')
-    mr.start(100)
+
+    if (!video) {
+      // Sem vídeo (imagem estática): não há seek/reprodução a esperar
+      mr.start(100)
+    }
 
     if (video) {
+      // O gravador só inicia quando a reprodução de fato começa ('playing'):
+      // iniciar antes gravaria o congelamento do seek inicial (decoder frio
+      // na primeira execução aparecia como travamento no arquivo)
+      const onPlaying = () => {
+        if (mr.state === 'inactive') mr.start(100)
+      }
+      video.addEventListener('playing', onPlaying, { once: true })
+
       const segments = useTextArtStore.getState().segments
 
       if (segments.length > 0) {
@@ -149,6 +161,7 @@ export function useMediaRecorder(
         video.addEventListener('timeupdate', onTimeUpdate)
         cleanupRef.current = () => {
           video.removeEventListener('timeupdate', onTimeUpdate)
+          video.removeEventListener('playing', onPlaying)
           video.pause()
         }
 
@@ -163,6 +176,7 @@ export function useMediaRecorder(
         video.addEventListener('ended', onEnded, { once: true })
         cleanupRef.current = () => {
           video.removeEventListener('ended', onEnded)
+          video.removeEventListener('playing', onPlaying)
           video.pause()
         }
 

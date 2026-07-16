@@ -65,19 +65,19 @@ describe('TextOverlayForm', () => {
     expect(overlay.type === 'text' && overlay.italic).toBe(true)
   })
 
-  // T061 — opacidade
-  it('slider de opacidade existe e mostra valor atual', () => {
+  // T061 — transparência (controle de opacidade invertido, em BaseOverlayControls)
+  it('slider de transparência existe e mostra valor atual', () => {
     render(<TextOverlayForm overlay={BASE} />)
-    // opacity=0.8 → slider value 80 (escala 0-100)
-    const slider = screen.getByRole('slider', { name: /^opacidade$/i })
+    // opacity=0.8 → transparência 20 (escala 0-100, invertida)
+    const slider = screen.getByRole('slider', { name: /^transparência$/i })
     expect(slider).toBeInTheDocument()
-    expect(slider).toHaveValue('80')
+    expect(slider).toHaveValue('20')
   })
 
-  it('slider de opacidade atualiza o store', () => {
+  it('slider de transparência atualiza o store', () => {
     render(<TextOverlayForm overlay={BASE} />)
-    // slider em escala 0-100; 50 → opacity 0.5
-    fireEvent.change(screen.getByRole('slider', { name: /^opacidade$/i }), { target: { value: '50' } })
+    // transparência 50 → opacity 0.5
+    fireEvent.change(screen.getByRole('slider', { name: /^transparência$/i }), { target: { value: '50' } })
     const overlay = useTextArtStore.getState().overlays[0]
     expect(overlay.opacity).toBeCloseTo(0.5, 5)
   })

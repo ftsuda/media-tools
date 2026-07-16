@@ -3,7 +3,7 @@ import { ImageOverlayForm } from './ImageOverlayForm'
 import { useTextArtStore } from '../store/textArtStore'
 import type { ImageOverlay } from '../../../types'
 
-// T063 — ImageOverlayForm: opacidade, escala, rotação
+// T063 — ImageOverlayForm: transparência, escala, rotação
 
 const BASE: ImageOverlay = {
   id: 'img1',
@@ -26,9 +26,9 @@ beforeEach(() => {
 })
 
 describe('ImageOverlayForm', () => {
-  it('renderiza slider de opacidade', () => {
+  it('renderiza slider de transparência', () => {
     render(<ImageOverlayForm overlay={BASE} />)
-    expect(screen.getByRole('slider', { name: /^opacidade$/i })).toBeInTheDocument()
+    expect(screen.getByRole('slider', { name: /^transparência$/i })).toBeInTheDocument()
   })
 
   it('renderiza slider de escala', () => {
@@ -41,13 +41,13 @@ describe('ImageOverlayForm', () => {
     expect(screen.getByRole('slider', { name: /rotação da imagem/i })).toBeInTheDocument()
   })
 
-  it('slider de opacidade atualiza o store', () => {
+  it('slider de transparência atualiza o store', () => {
     render(<ImageOverlayForm overlay={BASE} />)
-    // slider em escala 0-100; 60 → opacity 0.6
-    fireEvent.change(screen.getByRole('slider', { name: /^opacidade$/i }), {
+    // transparência 60 → opacity 0.4 (escala invertida)
+    fireEvent.change(screen.getByRole('slider', { name: /^transparência$/i }), {
       target: { value: '60' },
     })
-    expect(useTextArtStore.getState().overlays[0].opacity).toBeCloseTo(0.6, 5)
+    expect(useTextArtStore.getState().overlays[0].opacity).toBeCloseTo(0.4, 5)
   })
 
   it('slider de escala atualiza o store', () => {

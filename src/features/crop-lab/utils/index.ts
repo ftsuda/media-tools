@@ -1,3 +1,5 @@
-export { saveCrop } from './saveCrop'
+export { saveCrop, renderCrop } from './saveCrop'
+export { buildFilter, DEFAULT_ADJUSTMENTS } from './buildFilter'
+export type { ImageAdjustments } from './buildFilter'
 export { constrainSquareResize } from './constrainSquareResize'
 export { drawThirdsGrid } from './drawThirdsGrid'

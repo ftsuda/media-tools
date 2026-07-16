@@ -1,29 +1,34 @@
 import { useState, useEffect, useRef } from 'react'
-import { FileDropZone } from '../../../shared/components/FileDropZone'
+import { useNavigate } from 'react-router-dom'
+import { EmptyDropZone } from '../../../shared/components/EmptyDropZone'
 import { ZoomControls } from '../../../shared/components/ZoomControls'
 import { useMediaLoader } from '../../../shared/hooks/useMediaLoader'
+import { useZoom } from '../../../shared/hooks/useZoom'
 import { useMediaStore } from '../../../shared/stores/mediaStore'
+import { useAssetStore } from '../../../shared/stores/assetStore'
 import { useCropStore } from '../store/cropStore'
 import { useCropCanvas } from '../hooks/useCropCanvas'
 import { useCropSelection } from '../hooks/useCropSelection'
 import { useResizeHandles } from '../hooks/useResizeHandles'
 import { useTouchCrop } from '../hooks/useTouchCrop'
+import { useCropNudge } from '../hooks/useCropNudge'
+import { useCropUndo } from '../hooks/useCropUndo'
 import { CropCanvas } from './CropCanvas'
+import { AdjustControls } from './AdjustControls'
 import { OutputSizeControls } from './OutputSizeControls'
 import { ScalePresets } from './ScalePresets'
 import { VerticalPresets } from './VerticalPresets'
-import { saveCrop } from '../utils/saveCrop'
-
-const ZOOM_MIN = 0.25
-const ZOOM_MAX = 4
-const ZOOM_STEP = 0.25
+import { saveCrop, renderCrop } from '../utils/saveCrop'
+import { buildFilter } from '../utils/buildFilter'
+import { sendMediaToTool } from '../../../shared/utils/sendMediaToTool'
 
 export function CropLabPage() {
   const [file, setFile] = useState<File | null>(() => {
     const { file: f, sourceTool } = useMediaStore.getState()
     return sourceTool === 'crop' ? f : null
   })
-  const [zoom, setZoom] = useState(1)
+  const navigate = useNavigate()
+  const { zoom, zoomIn, zoomOut, resetZoom, min: zoomMin, max: zoomMax } = useZoom()
   const naturalSizeRef = useRef({ width: 0, height: 0 })
 
   const info = useMediaLoader(file)
@@ -33,12 +38,15 @@ export function CropLabPage() {
   const clearCrop = useCropStore((s) => s.clear)
   const selection = useCropStore((s) => s.selection)
   const outputSize = useCropStore((s) => s.outputSize)
+  const adjustments = useCropStore((s) => s.adjustments)
 
   const { canvasRef, displayWidth, displayHeight, dispRatio } = useCropCanvas(info)
 
   useCropSelection(canvasRef, displayWidth)
   useResizeHandles(canvasRef, displayWidth)
   useTouchCrop(canvasRef, displayWidth)
+  useCropNudge(displayWidth, displayHeight)
+  useCropUndo()
 
   useEffect(() => {
     if (info && file) {
@@ -58,47 +66,72 @@ export function CropLabPage() {
 
   // Reset zoom when image changes
   useEffect(() => {
-    setZoom(1)
-  }, [info])
+    resetZoom()
+  }, [info, resetZoom])
 
   function handleFile(f: File) {
     clearCrop()
     clearMedia()
     setFile(f)
-    setZoom(1)
+    resetZoom()
+    useAssetStore.getState().addAsset({
+      name: f.name,
+      blob: f,
+      mediaType: f.type.startsWith('video/') ? 'video' : 'image',
+      origin: 'upload',
+    })
   }
 
   function handleReset() {
     clearCrop()
     clearMedia()
     setFile(null)
-    setZoom(1)
+    resetZoom()
   }
 
-  async function handleDownload() {
-    if (!info || !selection) return
+  function getEffectiveOutput(sel: NonNullable<typeof selection>) {
     const nat = naturalSizeRef.current
     const effectiveNw = nat.width > 0 ? nat.width : Math.round(displayWidth / dispRatio)
     const effectiveNh = nat.height > 0 ? nat.height : Math.round(displayHeight / dispRatio)
     const effectiveSize = outputSize ?? {
-      width: Math.round(selection.width * effectiveNw),
-      height: Math.round(selection.height * effectiveNh),
+      width: Math.round(sel.width * effectiveNw),
+      height: Math.round(sel.height * effectiveNh),
     }
-    await saveCrop(info.url, selection, effectiveNw, effectiveNh, effectiveSize, file?.name ?? 'image.jpg')
+    return { effectiveNw, effectiveNh, effectiveSize }
+  }
+
+  async function handleDownload() {
+    if (!info || !selection) return
+    const { effectiveNw, effectiveNh, effectiveSize } = getEffectiveOutput(selection)
+    await saveCrop(
+      info.url, selection, effectiveNw, effectiveNh, effectiveSize,
+      file?.name ?? 'image.jpg', buildFilter(adjustments),
+    )
+  }
+
+  async function handleSendToTextArt() {
+    if (!info || !selection) return
+    const { effectiveNw, effectiveNh, effectiveSize } = getEffectiveOutput(selection)
+    const result = await renderCrop(
+      info.url, selection, effectiveNw, effectiveNh, effectiveSize,
+      file?.name ?? 'image.jpg', buildFilter(adjustments),
+    )
+    if (!result) return
+    await sendMediaToTool(
+      { blob: result.blob, name: result.filename, mediaType: 'image', origin: 'crop' },
+      'textart',
+    )
+    navigate('/textart')
   }
 
   if (!info) {
     return (
-      <div className="h-100 d-flex align-items-center justify-content-center p-3">
-        <div style={{ width: '100%', maxWidth: 600 }}>
-          <FileDropZone accept="image/*" onFile={handleFile}>
-            <div className="d-flex flex-column align-items-center justify-content-center gap-3 py-5 border border-2 border-dashed rounded text-secondary">
-              <i className="fa-solid fa-image fa-3x" aria-hidden="true" />
-              <p className="mb-0">Arraste uma imagem ou clique para selecionar</p>
-            </div>
-          </FileDropZone>
-        </div>
-      </div>
+      <EmptyDropZone
+        accept="image/*"
+        icon="fa-image"
+        message="Arraste uma imagem ou clique para selecionar"
+        onFile={handleFile}
+      />
     )
   }
 
@@ -119,25 +152,37 @@ export function CropLabPage() {
         </button>
 
         {selection && displayWidth > 0 && (
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={handleDownload}
-            aria-label="Baixar crop"
-          >
-            <i className="fa-solid fa-download" aria-hidden="true" />
-            {' '}Baixar crop
-          </button>
+          <>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={handleDownload}
+              aria-label="Baixar crop"
+            >
+              <i className="fa-solid fa-download" aria-hidden="true" />
+              {' '}Baixar crop
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-primary"
+              onClick={handleSendToTextArt}
+              aria-label="Enviar crop para TextArt"
+            >
+              <i className="fa-solid fa-font" aria-hidden="true" />
+              {' '}Enviar para TextArt
+            </button>
+          </>
         )}
 
         <div className="ms-auto">
           <ZoomControls
             zoom={zoom}
-            onZoomIn={() => setZoom(z => Math.min(z + ZOOM_STEP, ZOOM_MAX))}
-            onZoomOut={() => setZoom(z => Math.max(z - ZOOM_STEP, ZOOM_MIN))}
-            onZoomReset={() => setZoom(1)}
-            min={ZOOM_MIN}
-            max={ZOOM_MAX}
+            onZoomIn={zoomIn}
+            onZoomOut={zoomOut}
+            onZoomReset={resetZoom}
+            min={zoomMin}
+            max={zoomMax}
           />
         </div>
       </div>
@@ -150,6 +195,11 @@ export function CropLabPage() {
           height={displayHeight}
           zoom={zoom}
         />
+      </div>
+
+      {/* Image adjustments — apply to preview and download */}
+      <div className="flex-shrink-0">
+        <AdjustControls />
       </div>
 
       {/* Crop controls */}

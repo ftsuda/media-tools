@@ -1,4 +1,4 @@
-import type { Segment } from '../../../types'
+import type { Segment } from '../../types'
 
 interface SeekBarWithSegmentsProps {
   duration: number

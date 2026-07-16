@@ -65,3 +65,64 @@ describe('frameExtractorStore — seleção e remoção', () => {
     expect(useFrameExtractorStore.getState().selectedFrameId).toBeNull()
   })
 })
+
+describe('frameExtractorStore — segmentos e gravação (trechos de vídeo)', () => {
+  beforeEach(() =>
+    useFrameExtractorStore.setState({ segments: [], recordingState: 'idle' }))
+
+  it('segments inicial é array vazio e recordingState é idle', () => {
+    expect(useFrameExtractorStore.getState().segments).toHaveLength(0)
+    expect(useFrameExtractorStore.getState().recordingState).toBe('idle')
+  })
+
+  it('addSegment adiciona segmento', () => {
+    useFrameExtractorStore.getState().addSegment({ start: 1, end: 5 })
+    expect(useFrameExtractorStore.getState().segments).toEqual([{ start: 1, end: 5 }])
+  })
+
+  it('removeSegment remove pelo índice', () => {
+    useFrameExtractorStore.getState().addSegment({ start: 1, end: 5 })
+    useFrameExtractorStore.getState().addSegment({ start: 7, end: 9 })
+    useFrameExtractorStore.getState().removeSegment(0)
+    expect(useFrameExtractorStore.getState().segments).toEqual([{ start: 7, end: 9 }])
+  })
+
+  it('clearSegments esvazia segmentos e volta recordingState para idle', () => {
+    useFrameExtractorStore.getState().addSegment({ start: 1, end: 5 })
+    useFrameExtractorStore.getState().setRecordingState('recording')
+    useFrameExtractorStore.getState().clearSegments()
+    expect(useFrameExtractorStore.getState().segments).toHaveLength(0)
+    expect(useFrameExtractorStore.getState().recordingState).toBe('idle')
+  })
+
+  it('setRecordingState altera o estado', () => {
+    useFrameExtractorStore.getState().setRecordingState('recording')
+    expect(useFrameExtractorStore.getState().recordingState).toBe('recording')
+  })
+})
+
+describe('frameExtractorStore — seleção múltipla para ZIP', () => {
+  beforeEach(() =>
+    useFrameExtractorStore.setState({ frames: [], selectedFrameId: null, checkedIds: [] }))
+
+  it('toggleChecked marca e desmarca', () => {
+    useFrameExtractorStore.getState().toggleChecked('a')
+    expect(useFrameExtractorStore.getState().checkedIds).toEqual(['a'])
+    useFrameExtractorStore.getState().toggleChecked('a')
+    expect(useFrameExtractorStore.getState().checkedIds).toEqual([])
+  })
+
+  it('removeFrame também desmarca o frame removido', () => {
+    useFrameExtractorStore.getState().addFrame({ time: 1, dataUrl: 'd1', source: 'auto' })
+    const id = useFrameExtractorStore.getState().frames[0]!.id
+    useFrameExtractorStore.getState().toggleChecked(id)
+    useFrameExtractorStore.getState().removeFrame(id)
+    expect(useFrameExtractorStore.getState().checkedIds).toEqual([])
+  })
+
+  it('clearFrames limpa os marcados', () => {
+    useFrameExtractorStore.getState().toggleChecked('a')
+    useFrameExtractorStore.getState().clearFrames()
+    expect(useFrameExtractorStore.getState().checkedIds).toEqual([])
+  })
+})

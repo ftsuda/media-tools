@@ -70,3 +70,123 @@ test('T089 — extração automática (3 frames) → grid com 3 itens', async ({
   // Verify list is visible
   await expect(page.getByRole('list', { name: /frames capturados/i })).toBeVisible()
 })
+
+// T096 — Trechos de vídeo: marcar segmento → salvar trecho → download do clipe
+test('T096 — marcar trecho do vídeo → salvar → download do clipe', async ({ page }) => {
+  await uploadVideo(page)
+
+  // Abrir a seção de trechos
+  await page.getByRole('button', { name: /trechos do vídeo/i }).click()
+
+  // Marcar segmento 0s → 1s (fixture tem 2s)
+  const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
+  await startInput.fill('0')
+  await startInput.press('Enter')
+  const endInput = page.getByRole('textbox', { name: /tempo de fim do segmento/i })
+  await endInput.fill('1')
+  await endInput.press('Enter')
+  await page.getByRole('button', { name: /adicionar segmento/i }).click()
+
+  // Sem áudio para não depender de trilha de áudio no vídeo curto de teste
+  await page.getByRole('checkbox', { name: /salvar trecho sem áudio/i }).check()
+
+  // Salvar trecho — reproduz o segmento, para sozinho e baixa o arquivo
+  const downloadPromise = page.waitForEvent('download', { timeout: 30_000 })
+  await page.getByRole('button', { name: /salvar trecho/i }).click()
+  const download = await downloadPromise
+
+  expect(download.suggestedFilename()).toMatch(/-trecho\.(webm|mp4)$/i)
+})
+
+// T097 — Exportar trecho como GIF animado
+test('T097 — marcar trecho → exportar GIF → download', async ({ page }) => {
+  await uploadVideo(page)
+
+  await page.getByRole('button', { name: /trechos do vídeo/i }).click()
+
+  const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
+  await startInput.fill('0')
+  await startInput.press('Enter')
+  const endInput = page.getByRole('textbox', { name: /tempo de fim do segmento/i })
+  await endInput.fill('0.5')
+  await endInput.press('Enter')
+  await page.getByRole('button', { name: /adicionar segmento/i }).click()
+
+  const downloadPromise = page.waitForEvent('download', { timeout: 30_000 })
+  await page.getByRole('button', { name: /exportar trecho como gif/i }).click()
+  const download = await downloadPromise
+
+  expect(download.suggestedFilename()).toMatch(/-trecho\.gif$/i)
+})
+
+// T098 — Baixar frames em lote como ZIP
+test('T098 — capturar frames → baixar ZIP', async ({ page }) => {
+  await uploadVideo(page)
+
+  await page.waitForFunction(() => {
+    const v = document.querySelector('video')
+    return v !== null && v.readyState >= 2
+  }, { timeout: 10_000 }).catch(() => {})
+
+  // Captura dois frames em instantes diferentes
+  await page.getByRole('button', { name: /capturar frame/i }).click()
+  await page.getByRole('button', { name: /próximo frame/i }).click().catch(() => {})
+  await page.getByRole('button', { name: /capturar frame/i }).click()
+
+  const zipBtn = page.getByRole('button', { name: /baixar frames em zip/i })
+  await expect(zipBtn).toBeVisible({ timeout: 5_000 })
+
+  const downloadPromise = page.waitForEvent('download', { timeout: 15_000 })
+  await zipBtn.click()
+  const download = await downloadPromise
+
+  expect(download.suggestedFilename()).toBe('frames.zip')
+})
+
+// T099 — Enviar metadados dos trechos para o TextArt (mesmo vídeo)
+test('T099 — marcar trecho → Usar no TextArt → segmento aparece no TextArt', async ({ page }) => {
+  await uploadVideo(page)
+
+  await page.getByRole('button', { name: /trechos do vídeo/i }).click()
+
+  const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
+  await startInput.fill('0')
+  await startInput.press('Enter')
+  const endInput = page.getByRole('textbox', { name: /tempo de fim do segmento/i })
+  await endInput.fill('1')
+  await endInput.press('Enter')
+  await page.getByRole('button', { name: /adicionar segmento/i }).click()
+
+  await page.getByRole('button', { name: /enviar trechos para o textart/i }).click()
+
+  // Deve navegar para o TextArt com o mesmo vídeo e o trecho pré-marcado
+  await expect(page).toHaveURL(/\/textart/)
+  await expect(page.locator('canvas')).toBeVisible({ timeout: 15_000 })
+  // Chromium não expõe nome acessível em role="mark" — localiza por role puro + texto do trecho
+  await expect(page.locator('[role="mark"]')).toHaveCount(1, { timeout: 10_000 })
+  await expect(page.getByText('00:00.000 → 00:01.000')).toBeVisible()
+})
+
+// T100 — Salvar trecho com resolução de saída maior que a do vídeo (upscale via canvas)
+test('T100 — salvar trecho com saída 720p gera download', async ({ page }) => {
+  await uploadVideo(page)
+
+  await page.getByRole('button', { name: /trechos do vídeo/i }).click()
+
+  const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
+  await startInput.fill('0')
+  await startInput.press('Enter')
+  const endInput = page.getByRole('textbox', { name: /tempo de fim do segmento/i })
+  await endInput.fill('1')
+  await endInput.press('Enter')
+  await page.getByRole('button', { name: /adicionar segmento/i }).click()
+
+  await page.getByRole('combobox', { name: /resolução de saída do trecho/i }).selectOption('720')
+  await page.getByRole('checkbox', { name: /salvar trecho sem áudio/i }).check()
+
+  const downloadPromise = page.waitForEvent('download', { timeout: 30_000 })
+  await page.getByRole('button', { name: /salvar trecho/i }).click()
+  const download = await downloadPromise
+
+  expect(download.suggestedFilename()).toMatch(/-trecho\.(webm|mp4)$/i)
+})

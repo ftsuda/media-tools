@@ -112,3 +112,48 @@ describe('VideoPlayer', () => {
     expect(select.value).toBe('24')
   })
 })
+
+describe('VideoPlayer — navegação por teclado (setas)', () => {
+  it('ArrowRight avança um frame com o vídeo pausado', async () => {
+    render(<VideoPlayer url="blob:test" />)
+    const vid = video()
+    Object.defineProperty(vid, 'duration', { value: 60, configurable: true })
+    Object.defineProperty(vid, 'paused', { value: true, configurable: true })
+    vid.currentTime = 1
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true, bubbles: true }))
+    })
+
+    // fps padrão 30 → passo de 1/30s
+    expect(vid.currentTime).toBeCloseTo(1 + 1 / 30, 5)
+  })
+
+  it('ArrowLeft retrocede um frame com o vídeo pausado', async () => {
+    render(<VideoPlayer url="blob:test" />)
+    const vid = video()
+    Object.defineProperty(vid, 'duration', { value: 60, configurable: true })
+    Object.defineProperty(vid, 'paused', { value: true, configurable: true })
+    vid.currentTime = 1
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true, bubbles: true }))
+    })
+
+    expect(vid.currentTime).toBeCloseTo(1 - 1 / 30, 5)
+  })
+
+  it('setas não interferem com o vídeo em reprodução', async () => {
+    render(<VideoPlayer url="blob:test" />)
+    const vid = video()
+    Object.defineProperty(vid, 'duration', { value: 60, configurable: true })
+    Object.defineProperty(vid, 'paused', { value: false, configurable: true })
+    vid.currentTime = 1
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true, bubbles: true }))
+    })
+
+    expect(vid.currentTime).toBe(1)
+  })
+})

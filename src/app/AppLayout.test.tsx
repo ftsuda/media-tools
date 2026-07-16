@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { AppLayout } from './AppLayout'
+import { useAssetStore } from '../shared/stores/assetStore'
 
 function makeRouter(initialPath = '/frames') {
   return createMemoryRouter(
@@ -54,5 +55,37 @@ describe('AppLayout', () => {
   it('renderiza o conteúdo filho via Outlet', () => {
     render(<RouterProvider router={makeRouter('/frames')} />)
     expect(screen.getByText('frames')).toBeInTheDocument()
+  })
+
+  // Fase B — workspace com painel de assets
+  it('exibe o painel de assets por padrão', () => {
+    render(<RouterProvider router={makeRouter()} />)
+    expect(screen.getByRole('complementary', { name: /assets da sessão/i })).toBeInTheDocument()
+  })
+
+  it('botão Assets oculta e reexibe o painel', () => {
+    render(<RouterProvider router={makeRouter()} />)
+    const toggle = screen.getByRole('button', { name: /mostrar ou ocultar assets/i })
+
+    fireEvent.click(toggle)
+    expect(screen.queryByRole('complementary', { name: /assets da sessão/i })).not.toBeInTheDocument()
+
+    fireEvent.click(toggle)
+    expect(screen.getByRole('complementary', { name: /assets da sessão/i })).toBeInTheDocument()
+  })
+
+  it('exibe contagem de assets no botão quando há assets', () => {
+    useAssetStore.setState({ assets: [] })
+    useAssetStore.getState().addAsset({
+      name: 'a.jpg',
+      blob: new Blob(['x'], { type: 'image/jpeg' }),
+      mediaType: 'image',
+      origin: 'frame',
+    })
+
+    render(<RouterProvider router={makeRouter()} />)
+
+    expect(screen.getByRole('button', { name: /mostrar ou ocultar assets/i })).toHaveTextContent('1')
+    useAssetStore.setState({ assets: [] })
   })
 })

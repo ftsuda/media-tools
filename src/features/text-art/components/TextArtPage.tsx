@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef, type CSSProperties } from 'react'
-import { FileDropZone } from '../../../shared/components/FileDropZone'
+import { EmptyDropZone } from '../../../shared/components/EmptyDropZone'
 import { VideoPlayer } from '../../../shared/components/VideoPlayer'
 import { ZoomControls } from '../../../shared/components/ZoomControls'
 import { useMediaLoader } from '../../../shared/hooks/useMediaLoader'
+import { useZoom } from '../../../shared/hooks/useZoom'
 import { useMediaStore } from '../../../shared/stores/mediaStore'
+import { useAssetStore } from '../../../shared/stores/assetStore'
 import { useTextArtStore } from '../store/textArtStore'
 import { useCanvasRenderer } from '../hooks/useCanvasRenderer'
 import { useCanvasInteraction } from '../hooks/useCanvasInteraction'
@@ -14,18 +16,15 @@ import type { SnapGuide } from '../hooks/useSnapGuides'
 import type { OverlayBoundsMap } from '../hooks/useCanvasRenderer'
 import { RecordingControls } from './RecordingControls'
 import { SegmentEditor } from './SegmentEditor'
-import { SeekBarWithSegments } from './SeekBarWithSegments'
+import { SeekBarWithSegments } from '../../../shared/components/SeekBarWithSegments'
 import { OverlayList } from './OverlayList'
 import { TextOverlayForm } from './TextOverlayForm'
 import { ImageOverlayForm } from './ImageOverlayForm'
 import { EmojiOverlayForm } from './EmojiOverlayForm'
 import { EmojiPicker } from './EmojiPicker'
 import { saveFrame } from '../utils/saveFrame'
+import { getMediaSignature, persistTextArtMediaSignature } from '../utils/sessionMeta'
 import type { TextOverlay, ImageOverlay, EmojiOverlay } from '../../../types'
-
-const ZOOM_MIN = 0.25
-const ZOOM_MAX = 4
-const ZOOM_STEP = 0.25
 
 export function TextArtPage() {
   const [file, setFile] = useState<File | null>(() => {
@@ -34,7 +33,7 @@ export function TextArtPage() {
   })
   const [format, setFormat] = useState<'png' | 'jpeg'>('png')
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
-  const [zoom, setZoom] = useState(1)
+  const { zoom, zoomIn, zoomOut, resetZoom, min: zoomMin, max: zoomMax } = useZoom()
   const [naturalFit, setNaturalFit] = useState({ w: 0, h: 0 })
   const imageInputRef = useRef<HTMLInputElement>(null)
 
@@ -68,10 +67,18 @@ export function TextArtPage() {
     if (!video) return
     const onTimeUpdate = () => setVideoCurrentTime(video.currentTime)
     const onDurationChange = () => setVideoDuration(video.duration || 0)
+
+    // Sincroniza imediatamente — o vídeo pode já estar posicionado quando
+    // o efeito roda, e timeupdate só dispara durante a reprodução
+    onTimeUpdate()
+    onDurationChange()
+
     video.addEventListener('timeupdate', onTimeUpdate)
+    video.addEventListener('seeked', onTimeUpdate)
     video.addEventListener('durationchange', onDurationChange)
     return () => {
       video.removeEventListener('timeupdate', onTimeUpdate)
+      video.removeEventListener('seeked', onTimeUpdate)
       video.removeEventListener('durationchange', onDurationChange)
     }
   }, [info])
@@ -85,13 +92,16 @@ export function TextArtPage() {
     if (info && file) {
       setMedia(file, info.url, info.type)
       setSourceTool('textart')
+      // Registra qual mídia esta sessão do TextArt usa — permite que outras
+      // ferramentas saibam se "o vídeo aberto é o mesmo" ao enviar metadados
+      persistTextArtMediaSignature(getMediaSignature(file)).catch(() => {})
     }
   }, [info, file, setMedia, setSourceTool])
 
   // Reset zoom when media changes
   useEffect(() => {
-    setZoom(1)
-  }, [info])
+    resetZoom()
+  }, [info, resetZoom])
 
   // Track canvas natural CSS display size (only at zoom=1)
   // Used to compute explicit dimensions when zoomed in
@@ -119,7 +129,13 @@ export function TextArtPage() {
     clearMedia()
     setFile(f)
     setShowEmojiPicker(false)
-    setZoom(1)
+    resetZoom()
+    useAssetStore.getState().addAsset({
+      name: f.name,
+      blob: f,
+      mediaType: f.type.startsWith('video/') ? 'video' : 'image',
+      origin: 'upload',
+    })
   }
 
   function handleReset() {
@@ -127,7 +143,7 @@ export function TextArtPage() {
     clearMedia()
     setFile(null)
     setShowEmojiPicker(false)
-    setZoom(1)
+    resetZoom()
   }
 
   async function handleSave() {
@@ -192,16 +208,12 @@ export function TextArtPage() {
 
   if (!info) {
     return (
-      <div className="h-100 d-flex align-items-center justify-content-center p-3">
-        <div style={{ width: '100%', maxWidth: 600 }}>
-          <FileDropZone accept="image/*,video/*" onFile={handleFile}>
-            <div className="d-flex flex-column align-items-center justify-content-center gap-3 py-5 border border-2 border-dashed rounded text-secondary">
-              <i className="fa-solid fa-photo-film fa-3x" aria-hidden="true" />
-              <p className="mb-0">Arraste uma imagem ou vídeo ou clique para selecionar</p>
-            </div>
-          </FileDropZone>
-        </div>
-      </div>
+      <EmptyDropZone
+        accept="image/*,video/*"
+        icon="fa-photo-film"
+        message="Arraste uma imagem ou vídeo ou clique para selecionar"
+        onFile={handleFile}
+      />
     )
   }
 
@@ -263,11 +275,11 @@ export function TextArtPage() {
         <div className="ms-auto">
           <ZoomControls
             zoom={zoom}
-            onZoomIn={() => setZoom(z => Math.min(z + ZOOM_STEP, ZOOM_MAX))}
-            onZoomOut={() => setZoom(z => Math.max(z - ZOOM_STEP, ZOOM_MIN))}
-            onZoomReset={() => setZoom(1)}
-            min={ZOOM_MIN}
-            max={ZOOM_MAX}
+            onZoomIn={zoomIn}
+            onZoomOut={zoomOut}
+            onZoomReset={resetZoom}
+            min={zoomMin}
+            max={zoomMax}
           />
         </div>
       </div>
