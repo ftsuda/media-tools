@@ -3,6 +3,7 @@
 
 import { test, expect } from '@playwright/test'
 import path from 'path'
+import { analyzeRecording, assertRecordingPlaysContent } from './recordingAnalysis'
 
 const PNG = path.join(process.cwd(), 'e2e', 'fixtures', 'test.png')
 const VIDEO = path.join(process.cwd(), 'e2e', 'fixtures', 'test.webm')
@@ -52,5 +53,9 @@ test('T093 — upload vídeo → gravar → parar → download vídeo', async ({
   await stopBtn.click()
   const download = await downloadPromise
 
-  expect(download.suggestedFilename()).toMatch(/\.(webm|mp4)$/i)
+  expect(download.suggestedFilename()).toMatch(/\.(webm|mp4|mkv)$/i)
+
+  // A gravação do canvas precisa conter o vídeo de verdade (não vazio/preto)
+  const info = await analyzeRecording(page, download)
+  assertRecordingPlaysContent(info, { minDuration: 0.3, maxDuration: 2.8 })
 })

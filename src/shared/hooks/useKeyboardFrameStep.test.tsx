@@ -94,6 +94,29 @@ describe('useKeyboardFrameStep', () => {
     expect(stepForward).not.toHaveBeenCalled()
   })
 
+  it('setas em sliders de posição do vídeo (data-video-seek) pausam e avançam o frame', () => {
+    const stepForward = vi.fn()
+    const videoRef = makeVideoRef(false)
+    const pause = vi.spyOn(videoRef.current, 'pause')
+    renderHook(() => useKeyboardFrameStep(videoRef, stepForward, vi.fn()))
+
+    const slider = document.createElement('input')
+    slider.type = 'range'
+    slider.dataset.videoSeek = 'true'
+    document.body.appendChild(slider)
+    let event: KeyboardEvent
+    act(() => {
+      event = new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true, bubbles: true })
+      slider.dispatchEvent(event)
+    })
+    slider.remove()
+
+    expect(pause).toHaveBeenCalledTimes(1)
+    expect(stepForward).toHaveBeenCalledTimes(1)
+    // preventDefault substitui o ajuste nativo do range pelo passo de frame
+    expect(event!.defaultPrevented).toBe(true)
+  })
+
   it('ignora setas com modificadores pressionados', () => {
     const stepForward = vi.fn()
     renderHook(() => useKeyboardFrameStep(makeVideoRef(), stepForward, vi.fn()))

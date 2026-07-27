@@ -1,10 +1,110 @@
 // T088 — Frame Extractor: upload vídeo → capturar frame manual → download JPEG
 // T089 — Frame Extractor: extração automática (5 frames) → selecionar → download
 
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Download } from '@playwright/test'
 import path from 'path'
+import * as fs from 'fs'
 
 const VIDEO = path.join(process.cwd(), 'e2e', 'fixtures', 'test.webm')
+
+/**
+ * Carrega o clipe baixado de volta no navegador e amostra quadros ao longo
+ * da duração: média RGB de cada amostra. Permite validar que a gravação tem
+ * duração real, não começa preta e o conteúdo varia (a fixture alterna a cor
+ * de fundo a cada 100 ms).
+ */
+async function analyzeRecording(page: Page, download: Download) {
+  const filePath = await download.path()
+  const buf = fs.readFileSync(filePath!)
+  // Distingue "gravador não produziu dados" de "arquivo corrompido"
+  expect(buf.byteLength, 'arquivo de gravação vazio ou quase vazio').toBeGreaterThan(2000)
+  const b64 = buf.toString('base64')
+  const mime = download.suggestedFilename().endsWith('.mp4') ? 'video/mp4' : 'video/webm'
+  return await page.evaluate(async ({ b64, mime }) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const blob = new Blob([bytes], { type: mime })
+    const url = URL.createObjectURL(blob)
+    const video = document.createElement('video')
+    video.muted = true
+    video.src = url
+    await new Promise<void>((res, rej) => {
+      video.onloadedmetadata = () => res()
+      video.onerror = () => rej(new Error('não foi possível carregar a gravação'))
+    })
+    // WebM do MediaRecorder não grava duração no cabeçalho — força o cálculo
+    if (!isFinite(video.duration)) {
+      video.currentTime = 1e10
+      await new Promise<void>((res) => {
+        const timer = setInterval(() => {
+          if (isFinite(video.duration)) {
+            clearInterval(timer)
+            res()
+          }
+        }, 50)
+      })
+    }
+    const duration = video.duration
+    // Amostra os quadros DURANTE a reprodução (ordem de apresentação):
+    // seeks no blob são pouco confiáveis — WebM do MediaRecorder não tem
+    // índice de cues e podem resolver sempre para o mesmo keyframe
+    const canvas = document.createElement('canvas')
+    canvas.width = 64
+    canvas.height = 64
+    const ctx = canvas.getContext('2d')!
+    const samples: { t: number; r: number; g: number; b: number }[] = []
+    video.currentTime = 0
+    await new Promise<void>((res) => {
+      video.onseeked = () => res()
+    })
+    await new Promise<void>((res, rej) => {
+      const sample = () => {
+        ctx.drawImage(video, 0, 0, 64, 64)
+        const d = ctx.getImageData(0, 0, 64, 64).data
+        let r = 0
+        let g = 0
+        let b = 0
+        for (let p = 0; p < d.length; p += 4) {
+          r += d[p]
+          g += d[p + 1]
+          b += d[p + 2]
+        }
+        const count = d.length / 4
+        samples.push({ t: video.currentTime, r: r / count, g: g / count, b: b / count })
+      }
+      const timer = setInterval(sample, 100)
+      video.onended = () => {
+        clearInterval(timer)
+        res()
+      }
+      setTimeout(() => {
+        clearInterval(timer)
+        rej(new Error('reprodução da gravação não terminou em 15s'))
+      }, 15_000)
+      video.play().catch(rej)
+    })
+    URL.revokeObjectURL(url)
+    return { duration, samples }
+  }, { b64, mime })
+}
+
+function assertRecordingPlaysContent(info: Awaited<ReturnType<typeof analyzeRecording>>) {
+  // Segmento de 1s: a gravação precisa ter duração real, não um quadro só
+  expect(info.duration).toBeGreaterThan(0.5)
+  expect(info.duration).toBeLessThan(3)
+  // Nenhuma amostra preta (fundo da fixture: #336699 ou #993366 → soma ~306)
+  for (const s of info.samples) {
+    expect(s.r + s.g + s.b).toBeGreaterThan(60)
+  }
+  // O conteúdo varia ao longo do clipe (fundo alterna a cada 100 ms)
+  let maxDist = 0
+  for (const a of info.samples) {
+    for (const b of info.samples) {
+      const dist = Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b)
+      if (dist > maxDist) maxDist = dist
+    }
+  }
+  expect(maxDist).toBeGreaterThan(40)
+}
 
 async function uploadVideo(page: Page) {
   await page.goto('/frames')
@@ -95,7 +195,48 @@ test('T096 — marcar trecho do vídeo → salvar → download do clipe', async 
   await page.getByRole('button', { name: /salvar trecho/i }).click()
   const download = await downloadPromise
 
-  expect(download.suggestedFilename()).toMatch(/-trecho\.(webm|mp4)$/i)
+  expect(download.suggestedFilename()).toMatch(/-trecho\.(webm|mp4|mkv)$/i)
+
+  // O arquivo precisa conter o trecho de verdade (duração ~1s, sem tela
+  // preta, com o conteúdo variando) — não apenas o quadro inicial
+  const info = await analyzeRecording(page, download)
+  assertRecordingPlaysContent(info)
+})
+
+// T101 — Regressão: salvar trecho com o vídeo JÁ EM REPRODUÇÃO além do fim
+// do segmento (cenário que gerava tela preta no início / só o quadro inicial)
+test('T101 — salvar trecho com o vídeo tocando fora do segmento', async ({ page }) => {
+  await uploadVideo(page)
+
+  await page.getByRole('button', { name: /trechos do vídeo/i }).click()
+
+  const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
+  await startInput.fill('0')
+  await startInput.press('Enter')
+  const endInput = page.getByRole('textbox', { name: /tempo de fim do segmento/i })
+  await endInput.fill('1')
+  await endInput.press('Enter')
+  await page.getByRole('button', { name: /adicionar segmento/i }).click()
+
+  await page.getByRole('checkbox', { name: /salvar trecho sem áudio/i }).check()
+
+  // Coloca o vídeo TOCANDO já depois do fim do segmento (t≈1.3s)
+  await page.evaluate(() => {
+    const v = document.querySelector('video')!
+    v.currentTime = 1.3
+    return v.play()
+  })
+  await page.waitForFunction(() => {
+    const v = document.querySelector('video')!
+    return !v.paused && v.currentTime > 1.3
+  }, { timeout: 5_000 })
+
+  const downloadPromise = page.waitForEvent('download', { timeout: 30_000 })
+  await page.getByRole('button', { name: /salvar trecho/i }).click()
+  const download = await downloadPromise
+
+  const info = await analyzeRecording(page, download)
+  assertRecordingPlaysContent(info)
 })
 
 // T097 — Exportar trecho como GIF animado
@@ -167,6 +308,62 @@ test('T099 — marcar trecho → Usar no TextArt → segmento aparece no TextArt
   await expect(page.getByText('00:00.000 → 00:01.000')).toBeVisible()
 })
 
+// T102 — Salvar trecho COM áudio (vídeo com trilha de áudio, "Sem áudio" desmarcado)
+test('T102 — salvar trecho com áudio grava o conteúdo do segmento', async ({ page }) => {
+  await page.goto('/frames')
+  await page.locator('input[type="file"]').setInputFiles(
+    path.join(process.cwd(), 'e2e', 'fixtures', 'test-audio.webm'),
+  )
+  await expect(page.getByRole('button', { name: /capturar frame/i })).toBeVisible({ timeout: 15_000 })
+
+  await page.getByRole('button', { name: /trechos do vídeo/i }).click()
+
+  const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
+  await startInput.fill('0')
+  await startInput.press('Enter')
+  const endInput = page.getByRole('textbox', { name: /tempo de fim do segmento/i })
+  await endInput.fill('1')
+  await endInput.press('Enter')
+  await page.getByRole('button', { name: /adicionar segmento/i }).click()
+
+  // "Sem áudio" fica DESMARCADO — o track de áudio entra na gravação
+
+  const downloadPromise = page.waitForEvent('download', { timeout: 30_000 })
+  await page.getByRole('button', { name: /salvar trecho/i }).click()
+  const download = await downloadPromise
+
+  const info = await analyzeRecording(page, download)
+  assertRecordingPlaysContent(info)
+})
+
+// T103 — Salvar trecho com formato MP4 (gravação MKV → conversão no navegador)
+test('T103 — salvar trecho em MP4 converte e baixa arquivo válido', async ({ page }) => {
+  await uploadVideo(page)
+
+  await page.getByRole('button', { name: /trechos do vídeo/i }).click()
+
+  const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
+  await startInput.fill('0')
+  await startInput.press('Enter')
+  const endInput = page.getByRole('textbox', { name: /tempo de fim do segmento/i })
+  await endInput.fill('1')
+  await endInput.press('Enter')
+  await page.getByRole('button', { name: /adicionar segmento/i }).click()
+
+  await page.getByRole('checkbox', { name: /salvar trecho sem áudio/i }).check()
+  await page.getByRole('combobox', { name: /formato de saída do trecho/i }).selectOption('mp4')
+
+  const downloadPromise = page.waitForEvent('download', { timeout: 30_000 })
+  await page.getByRole('button', { name: /salvar trecho/i }).click()
+  const download = await downloadPromise
+
+  expect(download.suggestedFilename()).toBe('test-trecho.mp4')
+
+  // O MP4 convertido precisa reproduzir o trecho de verdade
+  const info = await analyzeRecording(page, download)
+  assertRecordingPlaysContent(info)
+})
+
 // T100 — Salvar trecho com resolução de saída maior que a do vídeo (upscale via canvas)
 test('T100 — salvar trecho com saída 720p gera download', async ({ page }) => {
   await uploadVideo(page)
@@ -188,5 +385,9 @@ test('T100 — salvar trecho com saída 720p gera download', async ({ page }) =>
   await page.getByRole('button', { name: /salvar trecho/i }).click()
   const download = await downloadPromise
 
-  expect(download.suggestedFilename()).toMatch(/-trecho\.(webm|mp4)$/i)
+  expect(download.suggestedFilename()).toMatch(/-trecho\.(webm|mp4|mkv)$/i)
+
+  // O upscale via canvas também precisa gravar o trecho de verdade
+  const info = await analyzeRecording(page, download)
+  assertRecordingPlaysContent(info)
 })

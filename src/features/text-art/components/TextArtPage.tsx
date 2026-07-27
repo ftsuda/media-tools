@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, type CSSProperties } from 'react'
 import { EmptyDropZone } from '../../../shared/components/EmptyDropZone'
+import { WorkspacePanels } from '../../../shared/components/WorkspacePanels'
 import { VideoPlayer } from '../../../shared/components/VideoPlayer'
 import { ZoomControls } from '../../../shared/components/ZoomControls'
 import { useMediaLoader } from '../../../shared/hooks/useMediaLoader'
@@ -225,122 +226,114 @@ export function TextArtPage() {
       : { width: naturalFit.w * zoom, height: naturalFit.h * zoom, cursor: 'crosshair' }
 
   return (
-    <div className="h-100 d-flex flex-column px-3 pt-2" style={{ gap: 8 }}>
-      {/* Toolbar */}
-      <div className="d-flex align-items-center gap-2 flex-wrap flex-shrink-0">
-        <button
-          type="button"
-          className="btn btn-sm btn-outline-secondary"
-          onClick={handleReset}
-          aria-label="Trocar mídia"
-        >
-          Trocar mídia
-        </button>
-
-        <select
-          className="form-select form-select-sm"
-          style={{ width: 'auto' }}
-          value={format}
-          onChange={(e) => setFormat(e.target.value as 'png' | 'jpeg')}
-          aria-label="Formato de saída"
-        >
-          <option value="png">PNG</option>
-          <option value="jpeg">JPEG</option>
-        </select>
-
-        {info.type === 'video' && (
+    <WorkspacePanels
+      sideLabel="Controles do TextArt"
+      toolbar={
+        <>
           <button
             type="button"
-            className={`btn btn-sm ${blurredBgMode ? 'btn-warning' : 'btn-outline-secondary'}`}
-            onClick={() => setBlurredBgMode(!blurredBgMode)}
-            aria-label="Fundo vertical 9:16"
-            aria-pressed={blurredBgMode}
-            title="Centraliza o vídeo em canvas 9:16 vertical com fundo borrado"
+            className="btn btn-sm btn-outline-secondary"
+            onClick={handleReset}
+            aria-label="Trocar mídia"
           >
-            <i className="fa-solid fa-mobile-screen me-1" aria-hidden="true" />
-            Fundo 9:16
+            Trocar mídia
           </button>
-        )}
 
-        <button
-          type="button"
-          className="btn btn-sm btn-primary"
-          onClick={handleSave}
-          aria-label="Salvar frame"
-        >
-          <i className="fa-solid fa-download" aria-hidden="true" />
-          {' '}Salvar frame
-        </button>
-
-        <div className="ms-auto">
-          <ZoomControls
-            zoom={zoom}
-            onZoomIn={zoomIn}
-            onZoomOut={zoomOut}
-            onZoomReset={resetZoom}
-            min={zoomMin}
-            max={zoomMax}
-          />
-        </div>
-      </div>
-
-      {/* Main layout */}
-      <div className="flex-grow-1" style={{ minHeight: 0 }}>
-        <div className="row g-2 h-100">
-          {/* Canvas + player */}
-          <div
-            className="col-12 col-xl-8 d-flex flex-column"
-            style={{ overflow: 'hidden', minHeight: 0 }}
+          <select
+            className="form-select form-select-sm"
+            style={{ width: 'auto' }}
+            value={format}
+            onChange={(e) => setFormat(e.target.value as 'png' | 'jpeg')}
+            aria-label="Formato de saída"
           >
-            {/* Canvas scroll area */}
-            <div className="flex-grow-1 overflow-auto" style={{ minHeight: 0 }}>
-              <canvas
-                ref={canvasRef}
-                className="d-block border rounded"
-                style={canvasStyle}
-                tabIndex={0}
-                aria-label="Canvas de edição"
-              />
-            </div>
+            <option value="png">PNG</option>
+            <option value="jpeg">JPEG</option>
+          </select>
 
-            {/* Video controls (only for video) */}
-            {info.type === 'video' && (
-              <div className="flex-shrink-0 d-flex flex-column gap-2 mt-2">
-                <VideoPlayer url={info.url} videoRef={videoRef} hideVideo />
-                <div
-                  className="border rounded p-2 d-flex flex-column gap-3 overflow-auto"
-                  style={{ maxHeight: 200 }}
-                >
-                  <div>
-                    <p className="small text-secondary mb-2">Trechos para gravação</p>
-                    <SeekBarWithSegments
-                      duration={videoDuration}
-                      currentTime={videoCurrentTime}
-                      segments={segments}
-                      onSeek={(t) => {
-                        if (videoRef.current) videoRef.current.currentTime = t
-                      }}
-                    />
-                    <div className="mt-2">
-                      <SegmentEditor currentTime={videoCurrentTime} />
-                    </div>
-                  </div>
-                  <div>
-                    <p className="small text-secondary mb-2">Gravação</p>
-                    <RecordingControls canvasRef={canvasRef} videoRef={videoRef} />
-                  </div>
-                </div>
-              </div>
-            )}
+          {info.type === 'video' && (
+            <button
+              type="button"
+              className={`btn btn-sm ${blurredBgMode ? 'btn-warning' : 'btn-outline-secondary'}`}
+              onClick={() => setBlurredBgMode(!blurredBgMode)}
+              aria-label="Fundo vertical 9:16"
+              aria-pressed={blurredBgMode}
+              title="Centraliza o vídeo em canvas 9:16 vertical com fundo borrado"
+            >
+              <i className="fa-solid fa-mobile-screen me-1" aria-hidden="true" />
+              Fundo 9:16
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={handleSave}
+            aria-label="Salvar frame"
+          >
+            <i className="fa-solid fa-download" aria-hidden="true" />
+            {' '}Salvar frame
+          </button>
+
+          <div className="ms-auto">
+            <ZoomControls
+              zoom={zoom}
+              onZoomIn={zoomIn}
+              onZoomOut={zoomOut}
+              onZoomReset={resetZoom}
+              min={zoomMin}
+              max={zoomMax}
+            />
+          </div>
+        </>
+      }
+      center={
+        <>
+          {/* Canvas scroll area */}
+          <div className="flex-grow-1 overflow-auto" style={{ minHeight: 0 }}>
+            <canvas
+              ref={canvasRef}
+              className="d-block border rounded"
+              style={canvasStyle}
+              tabIndex={0}
+              aria-label="Canvas de edição"
+            />
           </div>
 
-          {/* Overlay sidebar */}
-          <div
-            className="col-12 col-xl-4 d-flex flex-column gap-3 overflow-auto"
-            style={{ minHeight: 0 }}
-          >
-            {/* Add overlay buttons */}
-            <div>
+          {/* Video controls (only for video) */}
+          {info.type === 'video' && (
+            <div className="flex-shrink-0 d-flex flex-column gap-2 mt-2">
+              <VideoPlayer url={info.url} videoRef={videoRef} hideVideo />
+              <div
+                className="border rounded p-2 d-flex flex-column gap-3 overflow-auto"
+                style={{ maxHeight: 200 }}
+              >
+                <div>
+                  <p className="small text-secondary mb-2">Trechos para gravação</p>
+                  <SeekBarWithSegments
+                    duration={videoDuration}
+                    currentTime={videoCurrentTime}
+                    segments={segments}
+                    onSeek={(t) => {
+                      if (videoRef.current) videoRef.current.currentTime = t
+                    }}
+                  />
+                  <div className="mt-2">
+                    <SegmentEditor currentTime={videoCurrentTime} />
+                  </div>
+                </div>
+                <div>
+                  <p className="small text-secondary mb-2">Gravação</p>
+                  <RecordingControls canvasRef={canvasRef} videoRef={videoRef} />
+                </div>
+              </div>
+            </div>
+          )}
+        </>
+      }
+      side={
+        <>
+          {/* Add overlay buttons */}
+          <div>
               <p className="small text-secondary mb-2">Adicionar overlay</p>
               <div className="d-flex gap-2 flex-wrap">
                 <button
@@ -414,9 +407,8 @@ export function TextArtPage() {
                 <EmojiOverlayForm overlay={selectedOverlay as EmojiOverlay} videoCurrentTime={videoCurrentTime} />
               </div>
             )}
-          </div>
-        </div>
-      </div>
-    </div>
+        </>
+      }
+    />
   )
 }

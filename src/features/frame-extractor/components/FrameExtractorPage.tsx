@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FileDropZone } from '../../../shared/components/FileDropZone'
 import { EmptyDropZone } from '../../../shared/components/EmptyDropZone'
+import { WorkspacePanels } from '../../../shared/components/WorkspacePanels'
 import { VideoPlayer } from '../../../shared/components/VideoPlayer'
 import { ZoomControls } from '../../../shared/components/ZoomControls'
 import { ResolutionPicker, type ResolutionPreset } from '../../../shared/components/ResolutionPicker'
@@ -117,152 +118,165 @@ export function FrameExtractorPage() {
   }
 
   return (
-    <div className="h-100 d-flex flex-column px-3 py-2" style={{ gap: 8 }}>
-      {info ? (
+    <WorkspacePanels
+      sideLabel="Controles do Frame Extractor"
+      center={
         <>
-          {/* Video player — constrained height so it doesn't fill the entire screen */}
-          <div className="flex-shrink-0">
-            <VideoPlayer url={info.url} videoRef={videoRef} videoMaxHeight="38vh" />
-          </div>
-
-          {/* Capture + reset controls */}
-          <div className="d-flex align-items-center gap-2 flex-wrap flex-shrink-0">
-            <button
-              type="button"
-              className="btn btn-sm btn-success"
-              onClick={captureManual}
-              aria-label="Capturar frame"
-            >
-              <i className="fa-solid fa-camera" aria-hidden="true" />
-              {' '}Capturar frame
-            </button>
-
-            <button
-              type="button"
-              className="btn btn-sm btn-outline-secondary"
-              onClick={handleReset}
-              aria-label="Trocar vídeo"
-            >
-              Trocar vídeo
-            </button>
-
-            <button
-              type="button"
-              className={`btn btn-sm ${showClip ? 'btn-warning' : 'btn-outline-secondary'}`}
-              onClick={() => setShowClip((v) => !v)}
-              aria-label="Trechos do vídeo"
-              aria-expanded={showClip}
-              title="Marcar e salvar trechos do vídeo"
-            >
-              <i className="fa-solid fa-scissors" aria-hidden="true" />
-              {' '}Trechos
-            </button>
-          </div>
-
-          {/* Extraction controls */}
-          <div className="flex-shrink-0">
-            <ExtractionControls videoRef={videoRef} />
-          </div>
-
-          {/* Clip section — mark and save video segments */}
-          {showClip && (
+          {info ? (
+            /* Video player — constrained height so the grid keeps room below */
             <div className="flex-shrink-0">
-              <ClipSection
-                videoRef={videoRef}
-                mediaUrl={info.url}
-                baseName={(file?.name ?? 'video').replace(/\.[^.]+$/, '')}
-              />
+              <VideoPlayer url={info.url} videoRef={videoRef} videoMaxHeight="45vh" />
+            </div>
+          ) : (
+            /* No video loaded, but captured frames remain available below */
+            <div className="flex-shrink-0">
+              <FileDropZone accept="video/*" onFile={handleFile}>
+                <div className="d-flex align-items-center gap-2 p-2 border border-2 border-dashed rounded text-secondary">
+                  <i className="fa-solid fa-film" aria-hidden="true" />
+                  <span className="small">
+                    Os frames capturados continuam disponíveis abaixo. Arraste um novo vídeo ou
+                    clique para selecionar (isso limpa os frames atuais).
+                  </span>
+                </div>
+              </FileDropZone>
             </div>
           )}
+
+          {/* Frame grid — scrollable, fills remaining space */}
+          <div className="flex-grow-1 overflow-auto mt-2" style={{ minHeight: 0 }}>
+            <FrameGrid
+              isExtracting={isExtracting}
+              extractionCount={progress}
+              thumbnailScale={zoom}
+            />
+          </div>
         </>
-      ) : (
-        /* No video loaded, but captured frames remain available below */
-        <div className="flex-shrink-0">
-          <FileDropZone accept="video/*" onFile={handleFile}>
-            <div className="d-flex align-items-center gap-2 p-2 border border-2 border-dashed rounded text-secondary">
-              <i className="fa-solid fa-film" aria-hidden="true" />
-              <span className="small">
-                Os frames capturados continuam disponíveis abaixo. Arraste um novo vídeo ou
-                clique para selecionar (isso limpa os frames atuais).
-              </span>
+      }
+      side={
+        <>
+          {info && (
+            <div>
+              <p className="small text-secondary mb-2">Captura</p>
+              <div className="d-flex align-items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-success"
+                  onClick={captureManual}
+                  aria-label="Capturar frame"
+                >
+                  <i className="fa-solid fa-camera" aria-hidden="true" />
+                  {' '}Capturar frame
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-secondary"
+                  onClick={handleReset}
+                  aria-label="Trocar vídeo"
+                >
+                  Trocar vídeo
+                </button>
+
+                <button
+                  type="button"
+                  className={`btn btn-sm ${showClip ? 'btn-warning' : 'btn-outline-secondary'}`}
+                  onClick={() => setShowClip((v) => !v)}
+                  aria-label="Trechos do vídeo"
+                  aria-expanded={showClip}
+                  title="Marcar e salvar trechos do vídeo"
+                >
+                  <i className="fa-solid fa-scissors" aria-hidden="true" />
+                  {' '}Trechos
+                </button>
+              </div>
             </div>
-          </FileDropZone>
-        </div>
-      )}
+          )}
 
-      {/* Resolution + download + zoom */}
-      <div className="d-flex align-items-center gap-2 flex-wrap flex-shrink-0">
-        <ResolutionPicker value={resolution} onChange={setResolution} />
+          {info && (
+            <div>
+              <p className="small text-secondary mb-2">Extração automática</p>
+              <ExtractionControls videoRef={videoRef} />
+            </div>
+          )}
 
-        {selectedFrame && (
-          <>
-            <button
-              type="button"
-              className="btn btn-sm btn-outline-primary"
-              onClick={handleDownload}
-              aria-label="Baixar frame selecionado"
-            >
-              <i className="fa-solid fa-download" aria-hidden="true" />
-              {' '}Baixar frame
-            </button>
+          {/* Clip section — mark and save video segments */}
+          {info && showClip && (
+            <ClipSection
+              videoRef={videoRef}
+              mediaUrl={info.url}
+              baseName={(file?.name ?? 'video').replace(/\.[^.]+$/, '')}
+            />
+          )}
 
-            <button
-              type="button"
-              className="btn btn-sm btn-outline-primary"
-              onClick={() => handleSendTo('crop')}
-              aria-label="Enviar frame para CropLab"
-            >
-              <i className="fa-solid fa-crop-simple" aria-hidden="true" />
-              {' '}Enviar para CropLab
-            </button>
+          <div>
+            <p className="small text-secondary mb-2">Saída dos frames</p>
+            <div className="d-flex align-items-center gap-2 flex-wrap">
+              <ResolutionPicker value={resolution} onChange={setResolution} />
 
-            <button
-              type="button"
-              className="btn btn-sm btn-outline-primary"
-              onClick={() => handleSendTo('textart')}
-              aria-label="Enviar frame para TextArt"
-            >
-              <i className="fa-solid fa-font" aria-hidden="true" />
-              {' '}Enviar para TextArt
-            </button>
-          </>
-        )}
+              {selectedFrame && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-primary"
+                    onClick={handleDownload}
+                    aria-label="Baixar frame selecionado"
+                  >
+                    <i className="fa-solid fa-download" aria-hidden="true" />
+                    {' '}Baixar frame
+                  </button>
 
-        {frames.length > 1 && (
-          <button
-            type="button"
-            className="btn btn-sm btn-outline-primary"
-            onClick={handleDownloadZip}
-            aria-label="Baixar frames em ZIP"
-            title={checkedIds.length > 0
-              ? `Baixa os ${checkedIds.length} frames marcados`
-              : 'Baixa todos os frames (marque frames para baixar só alguns)'}
-          >
-            <i className="fa-solid fa-file-zipper" aria-hidden="true" />
-            {' '}Baixar ZIP ({checkedIds.length > 0 ? checkedIds.length : 'todos'})
-          </button>
-        )}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-primary"
+                    onClick={() => handleSendTo('crop')}
+                    aria-label="Enviar frame para CropLab"
+                  >
+                    <i className="fa-solid fa-crop-simple" aria-hidden="true" />
+                    {' '}Enviar para CropLab
+                  </button>
 
-        <div className="ms-auto">
-          <ZoomControls
-            zoom={zoom}
-            onZoomIn={zoomIn}
-            onZoomOut={zoomOut}
-            onZoomReset={resetZoom}
-            min={zoomMin}
-            max={zoomMax}
-          />
-        </div>
-      </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-primary"
+                    onClick={() => handleSendTo('textart')}
+                    aria-label="Enviar frame para TextArt"
+                  >
+                    <i className="fa-solid fa-font" aria-hidden="true" />
+                    {' '}Enviar para TextArt
+                  </button>
+                </>
+              )}
 
-      {/* Frame grid — scrollable, fills remaining space */}
-      <div className="flex-grow-1 overflow-auto" style={{ minHeight: 0 }}>
-        <FrameGrid
-          isExtracting={isExtracting}
-          extractionCount={progress}
-          thumbnailScale={zoom}
-        />
-      </div>
-    </div>
+              {frames.length > 1 && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-primary"
+                  onClick={handleDownloadZip}
+                  aria-label="Baixar frames em ZIP"
+                  title={checkedIds.length > 0
+                    ? `Baixa os ${checkedIds.length} frames marcados`
+                    : 'Baixa todos os frames (marque frames para baixar só alguns)'}
+                >
+                  <i className="fa-solid fa-file-zipper" aria-hidden="true" />
+                  {' '}Baixar ZIP ({checkedIds.length > 0 ? checkedIds.length : 'todos'})
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <p className="small text-secondary mb-2">Zoom das miniaturas</p>
+            <ZoomControls
+              zoom={zoom}
+              onZoomIn={zoomIn}
+              onZoomOut={zoomOut}
+              onZoomReset={resetZoom}
+              min={zoomMin}
+              max={zoomMax}
+            />
+          </div>
+        </>
+      }
+    />
   )
 }

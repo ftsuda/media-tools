@@ -46,6 +46,7 @@ export function SeekBarWithSegments({
         step={0.01}
         value={currentTime}
         aria-label="Posição do vídeo"
+        data-video-seek="true"
         onChange={(e) => onSeek(parseFloat(e.target.value))}
       />
     </div>

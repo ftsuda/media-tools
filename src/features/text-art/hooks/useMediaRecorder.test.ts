@@ -1,6 +1,10 @@
 import { renderHook, act } from '@testing-library/react'
 import { useMediaRecorder } from './useMediaRecorder'
 
+vi.mock('../../../shared/utils/convertToMp4', () => ({
+  convertToMp4: vi.fn(async () => new Blob(['mp4'], { type: 'video/mp4' })),
+}))
+
 // T074 — useMediaRecorder: MediaRecorder instanciado com params corretos
 
 function makeCanvasRef() {
@@ -45,7 +49,7 @@ describe('useMediaRecorder', () => {
 
   it('inicia gravação com bitrate em bps', async () => {
     const canvasRef = makeCanvasRef()
-    const { MockMR, instance } = mockMediaRecorder('video/mp4')
+    const { MockMR, instance } = mockMediaRecorder('video/webm')
     const originalMR = globalThis.MediaRecorder
     globalThis.MediaRecorder = MockMR
 
@@ -60,17 +64,25 @@ describe('useMediaRecorder', () => {
     globalThis.MediaRecorder = originalMR
   })
 
-  it('com vídeo, só inicia o MediaRecorder quando a reprodução começa (playing)', async () => {
+  it('com vídeo, aquece o encoder após o seek e só reproduz quando ele confirma', async () => {
     const canvasRef = makeCanvasRef()
     const video = document.createElement('video')
+    // Vídeo fora da posição inicial → há um seek real antes de gravar
+    video.currentTime = 1.5
     const videoRef = { current: video }
     const instance = {
       start: vi.fn(),
       stop: vi.fn(),
+      pause: vi.fn(),
+      resume: vi.fn(),
       ondataavailable: null,
+      onstart: null as (() => void) | null,
       onstop: null,
       state: 'inactive',
     }
+    instance.start.mockImplementation(() => { instance.state = 'recording' })
+    instance.pause.mockImplementation(() => { instance.state = 'paused' })
+    instance.resume.mockImplementation(() => { instance.state = 'recording' })
     const MockMR = vi.fn().mockReturnValue(instance) as unknown as typeof MediaRecorder
     MockMR.isTypeSupported = vi.fn().mockReturnValue(true)
     const originalMR = globalThis.MediaRecorder
@@ -84,10 +96,27 @@ describe('useMediaRecorder', () => {
     // Durante o seek inicial nada é gravado — evita travamento congelado no arquivo
     expect(instance.start).not.toHaveBeenCalled()
 
+    // 'playing' durante o seek (vídeo já em reprodução) não inicia o gravador
     await act(async () => {
       video.dispatchEvent(new Event('playing'))
     })
+    expect(instance.start).not.toHaveBeenCalled()
+
+    // Seek concluído → aquecimento: start com o vídeo ainda pausado
+    await act(async () => {
+      video.dispatchEvent(new Event('seeked'))
+    })
     expect(instance.start).toHaveBeenCalled()
+
+    // Encoder confirmou → pausa a gravação e dá play; 'playing' retoma
+    await act(async () => {
+      instance.onstart?.()
+    })
+    expect(instance.pause).toHaveBeenCalled()
+    await act(async () => {
+      video.dispatchEvent(new Event('playing'))
+    })
+    expect(instance.resume).toHaveBeenCalled()
 
     globalThis.MediaRecorder = originalMR
   })
@@ -95,6 +124,7 @@ describe('useMediaRecorder', () => {
   it('com vídeo, parar durante o seek inicial cancela sem gravar', async () => {
     const canvasRef = makeCanvasRef()
     const video = document.createElement('video')
+    video.currentTime = 1.5
     const videoRef = { current: video }
     const instance = {
       start: vi.fn(),

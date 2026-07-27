@@ -48,6 +48,7 @@ export function VideoPlayer({ url, videoRef: externalRef, hideVideo = false, vid
         type="range"
         role="slider"
         aria-label="Seek"
+        data-video-seek="true"
         min={0}
         max={duration || 0}
         step={1 / fps}

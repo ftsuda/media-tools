@@ -6,7 +6,8 @@ async function globalSetup(_config: FullConfig) {
   const fixturesDir = path.join(process.cwd(), 'e2e', 'fixtures')
   fs.mkdirSync(fixturesDir, { recursive: true })
 
-  const browser = await chromium.launch()
+  // Autoplay liberado: a fixture com áudio usa AudioContext sem gesto do usuário
+  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
   const context = await browser.newContext()
   const page = await context.newPage()
   await page.setContent('<html><body></body></html>')
@@ -82,6 +83,76 @@ async function globalSetup(_config: FullConfig) {
   })
 
   fs.writeFileSync(path.join(fixturesDir, 'test.webm'), Buffer.from(videoBytes))
+
+  // WebM fixture COM trilha de áudio — mesma animação + tom de oscilador.
+  // Necessária para testar gravação de trechos sem "Sem áudio" marcado.
+  const audioVideoBytes = await page.evaluate((): Promise<number[]> => {
+    return new Promise((resolve, reject) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 100
+      canvas.height = 100
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = '#336699'
+      ctx.fillRect(0, 0, 100, 100)
+
+      const ac = new AudioContext()
+      const osc = ac.createOscillator()
+      osc.frequency.value = 440
+      const gain = ac.createGain()
+      gain.gain.value = 0.1
+      const dest = ac.createMediaStreamDestination()
+      osc.connect(gain)
+      gain.connect(dest)
+      osc.start()
+
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
+        ? 'video/webm;codecs=vp8,opus'
+        : 'video/webm'
+
+      const stream = canvas.captureStream(10)
+      for (const track of dest.stream.getAudioTracks()) stream.addTrack(track)
+      const recorder = new MediaRecorder(stream, { mimeType })
+      const chunks: Blob[] = []
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data)
+      }
+
+      recorder.onstop = async () => {
+        try {
+          osc.stop()
+          await ac.close()
+          const blob = new Blob(chunks, { type: 'video/webm' })
+          const ab = await blob.arrayBuffer()
+          resolve(Array.from(new Uint8Array(ab)))
+        } catch (err) {
+          reject(err)
+        }
+      }
+
+      recorder.onerror = () => reject(new Error('MediaRecorder error (audio fixture)'))
+
+      let frame = 0
+      const interval = setInterval(() => {
+        frame++
+        ctx.fillStyle = frame % 2 === 0 ? '#336699' : '#993366'
+        ctx.fillRect(0, 0, 100, 100)
+        ctx.fillStyle = '#ffffff'
+        ctx.font = '14px sans-serif'
+        ctx.fillText(String(frame), 40, 55)
+      }, 100)
+
+      ac.resume().then(() => {
+        recorder.start(100)
+        setTimeout(() => {
+          clearInterval(interval)
+          recorder.stop()
+        }, 2000)
+      })
+    })
+  })
+
+  fs.writeFileSync(path.join(fixturesDir, 'test-audio.webm'), Buffer.from(audioVideoBytes))
 
   await browser.close()
 }

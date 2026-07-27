@@ -1,12 +1,14 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { EmptyDropZone } from '../../../shared/components/EmptyDropZone'
+import { WorkspacePanels } from '../../../shared/components/WorkspacePanels'
 import { ZoomControls } from '../../../shared/components/ZoomControls'
 import { useMediaLoader } from '../../../shared/hooks/useMediaLoader'
 import { useZoom } from '../../../shared/hooks/useZoom'
 import { useMediaStore } from '../../../shared/stores/mediaStore'
 import { useAssetStore } from '../../../shared/stores/assetStore'
 import { useCropStore } from '../store/cropStore'
+import { useStoryboardStore } from '../store/storyboardStore'
 import { useCropCanvas } from '../hooks/useCropCanvas'
 import { useCropSelection } from '../hooks/useCropSelection'
 import { useResizeHandles } from '../hooks/useResizeHandles'
@@ -18,6 +20,7 @@ import { AdjustControls } from './AdjustControls'
 import { OutputSizeControls } from './OutputSizeControls'
 import { ScalePresets } from './ScalePresets'
 import { VerticalPresets } from './VerticalPresets'
+import { StoryboardPanel } from './StoryboardPanel'
 import { saveCrop, renderCrop } from '../utils/saveCrop'
 import { buildFilter } from '../utils/buildFilter'
 import { sendMediaToTool } from '../../../shared/utils/sendMediaToTool'
@@ -124,6 +127,22 @@ export function CropLabPage() {
     navigate('/textart')
   }
 
+  async function handleAddToStoryboard() {
+    if (!info || !selection) return
+    const { effectiveNw, effectiveNh, effectiveSize } = getEffectiveOutput(selection)
+    const result = await renderCrop(
+      info.url, selection, effectiveNw, effectiveNh, effectiveSize,
+      file?.name ?? 'image.jpg', buildFilter(adjustments),
+    )
+    if (!result) return
+    useStoryboardStore.getState().addItem({
+      blob: result.blob,
+      name: result.filename,
+      width: effectiveSize.width,
+      height: effectiveSize.height,
+    })
+  }
+
   if (!info) {
     return (
       <EmptyDropZone
@@ -139,81 +158,107 @@ export function CropLabPage() {
   const nh = naturalSizeRef.current.height
 
   return (
-    <div className="h-100 d-flex flex-column px-3 py-2" style={{ gap: 8 }}>
-      {/* Toolbar */}
-      <div className="d-flex align-items-center gap-2 flex-wrap flex-shrink-0">
-        <button
-          type="button"
-          className="btn btn-sm btn-outline-secondary"
-          onClick={handleReset}
-          aria-label="Trocar imagem"
-        >
-          Trocar imagem
-        </button>
-
-        {selection && displayWidth > 0 && (
-          <>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              onClick={handleDownload}
-              aria-label="Baixar crop"
-            >
-              <i className="fa-solid fa-download" aria-hidden="true" />
-              {' '}Baixar crop
-            </button>
-
-            <button
-              type="button"
-              className="btn btn-sm btn-outline-primary"
-              onClick={handleSendToTextArt}
-              aria-label="Enviar crop para TextArt"
-            >
-              <i className="fa-solid fa-font" aria-hidden="true" />
-              {' '}Enviar para TextArt
-            </button>
-          </>
-        )}
-
-        <div className="ms-auto">
-          <ZoomControls
+    <WorkspacePanels
+      sideLabel="Controles do CropLab"
+      center={
+        /* Canvas area — scrollable when zoomed */
+        <div className="flex-grow-1 overflow-auto" style={{ minHeight: 0 }}>
+          <CropCanvas
+            canvasRef={canvasRef}
+            width={displayWidth}
+            height={displayHeight}
             zoom={zoom}
-            onZoomIn={zoomIn}
-            onZoomOut={zoomOut}
-            onZoomReset={resetZoom}
-            min={zoomMin}
-            max={zoomMax}
           />
         </div>
-      </div>
+      }
+      side={
+        <>
+          <div>
+            <p className="small text-secondary mb-2">Ações</p>
+            <div className="d-flex align-items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-secondary"
+                onClick={handleReset}
+                aria-label="Trocar imagem"
+              >
+                Trocar imagem
+              </button>
 
-      {/* Canvas area — scrollable when zoomed */}
-      <div className="flex-grow-1 overflow-auto" style={{ minHeight: 0 }}>
-        <CropCanvas
-          canvasRef={canvasRef}
-          width={displayWidth}
-          height={displayHeight}
-          zoom={zoom}
-        />
-      </div>
+              {selection && displayWidth > 0 && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={handleDownload}
+                    aria-label="Baixar crop"
+                  >
+                    <i className="fa-solid fa-download" aria-hidden="true" />
+                    {' '}Baixar crop
+                  </button>
 
-      {/* Image adjustments — apply to preview and download */}
-      <div className="flex-shrink-0">
-        <AdjustControls />
-      </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-primary"
+                    onClick={handleSendToTextArt}
+                    aria-label="Enviar crop para TextArt"
+                  >
+                    <i className="fa-solid fa-font" aria-hidden="true" />
+                    {' '}Enviar para TextArt
+                  </button>
 
-      {/* Crop controls */}
-      {selection && (
-        <div className="d-flex flex-column gap-2 flex-shrink-0">
-          <div className="d-flex align-items-center gap-2 flex-wrap">
-            <VerticalPresets selection={selection} dispRatio={dispRatio} />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-primary"
+                    onClick={handleAddToStoryboard}
+                    aria-label="Adicionar crop ao storyboard"
+                    title="Adiciona este recorte à galeria do storyboard"
+                  >
+                    <i className="fa-solid fa-table-cells" aria-hidden="true" />
+                    {' '}Adicionar ao storyboard
+                  </button>
+                </>
+              )}
+            </div>
           </div>
-          <div className="d-flex align-items-center gap-2 flex-wrap">
-            <OutputSizeControls selection={selection} naturalWidth={nw} naturalHeight={nh} />
-            <ScalePresets selection={selection} naturalWidth={nw} naturalHeight={nh} />
+
+          <div>
+            <p className="small text-secondary mb-2">Zoom</p>
+            <ZoomControls
+              zoom={zoom}
+              onZoomIn={zoomIn}
+              onZoomOut={zoomOut}
+              onZoomReset={resetZoom}
+              min={zoomMin}
+              max={zoomMax}
+            />
           </div>
-        </div>
-      )}
-    </div>
+
+          {/* Image adjustments — apply to preview and download */}
+          <div>
+            <p className="small text-secondary mb-2">Ajustes de imagem</p>
+            <AdjustControls />
+          </div>
+
+          {/* Crop controls */}
+          {selection && (
+            <div>
+              <p className="small text-secondary mb-2">Recorte e saída</p>
+              <div className="d-flex flex-column gap-2">
+                <div className="d-flex align-items-center gap-2 flex-wrap">
+                  <VerticalPresets selection={selection} dispRatio={dispRatio} />
+                </div>
+                <div className="d-flex align-items-center gap-2 flex-wrap">
+                  <OutputSizeControls selection={selection} naturalWidth={nw} naturalHeight={nh} />
+                  <ScalePresets selection={selection} naturalWidth={nw} naturalHeight={nh} />
+                </div>
+              </div>
+            </div>
+          )}
+
+          <StoryboardPanel />
+        </>
+      }
+    />
   )
 }

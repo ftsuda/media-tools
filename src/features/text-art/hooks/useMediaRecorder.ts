@@ -2,7 +2,10 @@ import { useRef } from 'react'
 import type { RefObject } from 'react'
 import { useTextArtStore } from '../store/textArtStore'
 import { downloadBlob } from '../../../shared/utils/download'
-import { getSupportedRecorderMime } from '../../../shared/utils/recorderMime'
+import { getSupportedRecorderMime, recorderFileExtension } from '../../../shared/utils/recorderMime'
+import { convertToMp4 } from '../../../shared/utils/convertToMp4'
+
+export type RecordingOutputFormat = 'auto' | 'mp4'
 
 type AudioRouting = {
   ctx: AudioContext
@@ -67,7 +70,11 @@ export function useMediaRecorder(
     mr.stop()
   }
 
-  function startRecording(bitratesMbps = 5, noAudio = false) {
+  function startRecording(
+    bitratesMbps = 5,
+    noAudio = false,
+    outputFormat: RecordingOutputFormat = 'auto',
+  ) {
     const canvas = canvasRef.current
     if (!canvas || typeof MediaRecorder === 'undefined') return
 
@@ -100,14 +107,33 @@ export function useMediaRecorder(
     mr.ondataavailable = (e) => {
       if (e.data.size > 0) chunksRef.current.push(e.data)
     }
-    mr.onstop = () => {
+    mr.onstop = async () => {
       const blob = new Blob(chunksRef.current, { type: actualMime })
-      const ext = actualMime.includes('mp4') ? 'mp4' : 'webm'
-      downloadBlob(blob, `recording.${ext}`)
       // Stop only the canvas video track; audio routing stays alive for future recordings
       for (const track of stream.getVideoTracks()) track.stop()
       releaseRef.current = null
-      useTextArtStore.getState().setRecordingState('idle')
+      if (blob.size < 2048) {
+        // Encoder não produziu dados (falha de inicialização do navegador)
+        useTextArtStore.getState().setRecordingState('idle')
+        alert('A gravação falhou: o codificador de vídeo do navegador não produziu dados. Tente novamente — se persistir, reinicie o navegador.')
+        return
+      }
+      if (outputFormat === 'mp4') {
+        useTextArtStore.getState().setRecordingState('converting')
+        try {
+          const mp4 = await convertToMp4(blob)
+          downloadBlob(mp4, 'recording.mp4')
+          return
+        } catch {
+          alert('Não foi possível converter para MP4 neste navegador — a gravação será salva no formato original.')
+        } finally {
+          useTextArtStore.getState().setRecordingState('idle')
+        }
+      } else {
+        useTextArtStore.getState().setRecordingState('idle')
+      }
+      const ext = recorderFileExtension(actualMime)
+      downloadBlob(blob, `recording.${ext}`)
     }
     mr.onerror = () => {
       for (const track of stream.getVideoTracks()) track.stop()
@@ -122,18 +148,57 @@ export function useMediaRecorder(
     useTextArtStore.getState().setRecordingState('recording')
 
     if (!video) {
-      // Sem vídeo (imagem estática): não há seek/reprodução a esperar
-      mr.start(100)
+      // Sem vídeo (imagem estática): não há seek/reprodução a esperar.
+      // start() sem timeslice — com MP4 os chunks fatiados podem gerar
+      // arquivo em que só o primeiro fragmento reproduz.
+      mr.start()
     }
 
     if (video) {
-      // O gravador só inicia quando a reprodução de fato começa ('playing'):
-      // iniciar antes gravaria o congelamento do seek inicial (decoder frio
-      // na primeira execução aparecia como travamento no arquivo)
-      const onPlaying = () => {
-        if (mr.state === 'inactive') mr.start(100)
+      // Aquecimento do encoder: a inicialização do codificador (sobretudo
+      // a PRIMEIRA da sessão) pode demorar mais que o trecho inteiro e a
+      // gravação sairia vazia. Após o seek inicial: start() com o vídeo
+      // pausado (o canvas mostra o quadro inicial) → 'onstart' confirma o
+      // encoder pronto → pausa a gravação, dá play e retoma em 'playing'.
+      let warmupTimer: ReturnType<typeof setTimeout> | null = null
+      let playbackStarted = false
+      const beginPlayback = () => {
+        if (playbackStarted) return
+        playbackStarted = true
+        if (warmupTimer !== null) clearTimeout(warmupTimer)
+        if (mr.state === 'recording') mr.pause()
+        video.addEventListener('playing', onPlaying, { once: true })
+        video.play().catch(() => {})
       }
-      video.addEventListener('playing', onPlaying, { once: true })
+      const onPlaying = () => {
+        if (mr.state === 'paused') mr.resume()
+        else if (mr.state === 'inactive') mr.start()
+      }
+
+      // Chamado só APÓS o seek inicial: com o vídeo já em reprodução,
+      // começar antes capturaria o canvas com o quadro da posição antiga
+      const onInitialSeeked = () => {
+        mr.onstart = beginPlayback
+        // Não trava a UI se o encoder nunca confirmar — segue mesmo assim
+        // e o guarda de arquivo vazio avisa o usuário
+        warmupTimer = setTimeout(beginPlayback, 4000)
+        mr.start()
+      }
+      const clearWarmup = () => {
+        if (warmupTimer !== null) clearTimeout(warmupTimer)
+      }
+
+      // Decide "precisa de seek?" ANTES de atribuir currentTime: consultar
+      // video.seeking após a atribuição não é confiável no Chrome. Vídeo já
+      // na posição → segue direto (não haveria 'seeked')
+      const seekTo = (target: number, onDone: () => void) => {
+        if (Math.abs(video.currentTime - target) > 0.01) {
+          video.currentTime = target
+          video.addEventListener('seeked', onDone, { once: true })
+        } else {
+          onDone()
+        }
+      }
 
       const segments = useTextArtStore.getState().segments
 
@@ -141,15 +206,25 @@ export function useMediaRecorder(
         let segIdx = 0
         let isSeeking = false
 
+        const onSeekedResume = () => {
+          isSeeking = false
+          if (mr.state === 'paused') mr.resume()
+        }
+
         const onTimeUpdate = () => {
+          // Timeupdates anteriores ao início do gravador vêm da posição
+          // antiga do vídeo — não podem encerrar/pular nada
+          if (mr.state === 'inactive') return
           if (isSeeking) return
           const seg = segments[segIdx]
           if (video.currentTime >= seg.end) {
             segIdx++
             if (segIdx < segments.length) {
               isSeeking = true
-              video.currentTime = segments[segIdx].start
-              video.addEventListener('seeked', () => { isSeeking = false }, { once: true })
+              // Pausa a gravação durante o salto entre segmentos — o canvas
+              // ainda mostra o quadro antigo enquanto o seek não conclui
+              if (mr.state === 'recording') mr.pause()
+              seekTo(segments[segIdx].start, onSeekedResume)
             } else {
               cleanupRef.current?.()
               cleanupRef.current = null
@@ -160,13 +235,16 @@ export function useMediaRecorder(
 
         video.addEventListener('timeupdate', onTimeUpdate)
         cleanupRef.current = () => {
+          clearWarmup()
           video.removeEventListener('timeupdate', onTimeUpdate)
           video.removeEventListener('playing', onPlaying)
+          video.removeEventListener('seeked', onInitialSeeked)
+          video.removeEventListener('seeked', onSeekedResume)
           video.pause()
         }
 
-        video.currentTime = segments[0].start
-        video.addEventListener('seeked', () => video.play().catch(() => {}), { once: true })
+        video.pause()
+        seekTo(segments[0].start, onInitialSeeked)
       } else {
         const onEnded = () => {
           cleanupRef.current?.()
@@ -175,13 +253,15 @@ export function useMediaRecorder(
         }
         video.addEventListener('ended', onEnded, { once: true })
         cleanupRef.current = () => {
+          clearWarmup()
           video.removeEventListener('ended', onEnded)
           video.removeEventListener('playing', onPlaying)
+          video.removeEventListener('seeked', onInitialSeeked)
           video.pause()
         }
 
-        video.currentTime = 0
-        video.addEventListener('seeked', () => video.play().catch(() => {}), { once: true })
+        video.pause()
+        seekTo(0, onInitialSeeked)
       }
     }
   }

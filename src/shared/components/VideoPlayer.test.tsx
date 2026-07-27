@@ -79,7 +79,7 @@ describe('VideoPlayer', () => {
     expect(screen.getByRole('button', { name: /próximo frame|next/i })).toBeInTheDocument()
   })
 
-  it('botão próximo frame avança 1/fps no currentTime', () => {
+  it('botão próximo frame avança para o centro do próximo frame', () => {
     render(<VideoPlayer url="blob:test" />)
     const vid = video()
     Object.defineProperty(vid, 'currentTime', { value: 1, writable: true, configurable: true })
@@ -87,7 +87,8 @@ describe('VideoPlayer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /próximo frame|next/i }))
 
-    expect(vid.currentTime).toBeCloseTo(1 + 1 / 30, 3)
+    // t=1s em 30fps (divisa do frame 30) → centro do frame 31
+    expect(vid.currentTime).toBeCloseTo(31.5 / 30, 3)
   })
 
   // T023 — reprodução reversa
@@ -125,8 +126,8 @@ describe('VideoPlayer — navegação por teclado (setas)', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true, bubbles: true }))
     })
 
-    // fps padrão 30 → passo de 1/30s
-    expect(vid.currentTime).toBeCloseTo(1 + 1 / 30, 5)
+    // fps padrão 30, t=1s (divisa do frame 30) → centro do frame 31
+    expect(vid.currentTime).toBeCloseTo(31.5 / 30, 5)
   })
 
   it('ArrowLeft retrocede um frame com o vídeo pausado', async () => {
@@ -140,7 +141,26 @@ describe('VideoPlayer — navegação por teclado (setas)', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true, bubbles: true }))
     })
 
-    expect(vid.currentTime).toBeCloseTo(1 - 1 / 30, 5)
+    expect(vid.currentTime).toBeCloseTo(29.5 / 30, 5)
+  })
+
+  it('setas com o foco no slider de Seek pausam e avançam o frame', async () => {
+    render(<VideoPlayer url="blob:test" />)
+    const vid = video()
+    Object.defineProperty(vid, 'duration', { value: 60, configurable: true })
+    Object.defineProperty(vid, 'paused', { value: false, configurable: true })
+    const pause = vi.spyOn(vid, 'pause')
+    vid.currentTime = 1
+
+    // Cenário real: o usuário clica na barra de seek para buscar o trecho,
+    // o foco fica no slider e as setas devem pausar + passo de frame
+    const slider = screen.getByRole('slider', { name: 'Seek' })
+    await act(async () => {
+      slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true, bubbles: true }))
+    })
+
+    expect(pause).toHaveBeenCalled()
+    expect(vid.currentTime).toBeCloseTo(31.5 / 30, 5)
   })
 
   it('setas com o vídeo em reprodução pausam e já avançam o frame', async () => {
@@ -156,6 +176,6 @@ describe('VideoPlayer — navegação por teclado (setas)', () => {
     })
 
     expect(pause).toHaveBeenCalled()
-    expect(vid.currentTime).toBeCloseTo(1 + 1 / 30, 5)
+    expect(vid.currentTime).toBeCloseTo(31.5 / 30, 5)
   })
 })

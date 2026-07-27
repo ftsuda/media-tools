@@ -98,7 +98,7 @@ describe('ClipSection', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /salvar trecho/i }))
 
-    expect(startRecordingMock).toHaveBeenCalledWith(5, false, null)
+    expect(startRecordingMock).toHaveBeenCalledWith(5, false, null, 'auto')
   })
 
   it('selecionar resolução de saída passa a altura e ajusta o bitrate recomendado', () => {
@@ -112,7 +112,7 @@ describe('ClipSection', () => {
     // 720p → bitrate recomendado de 8 Mbps refletido no slider e na gravação
     expect(screen.getByText(/bitrate: 8 mbps/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /salvar trecho/i }))
-    expect(startRecordingMock).toHaveBeenCalledWith(8, false, 720)
+    expect(startRecordingMock).toHaveBeenCalledWith(8, false, 720, 'auto')
   })
 
   it('1080p recomenda 12 Mbps e voltar para Original restaura o padrão', () => {
@@ -140,7 +140,7 @@ describe('ClipSection', () => {
     })
 
     fireEvent.click(screen.getByRole('button', { name: /salvar trecho/i }))
-    expect(startRecordingMock).toHaveBeenCalledWith(15, false, 720)
+    expect(startRecordingMock).toHaveBeenCalledWith(15, false, 720, 'auto')
   })
 
   it('durante gravação exibe botão de parar', () => {

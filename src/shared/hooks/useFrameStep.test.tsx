@@ -39,16 +39,26 @@ function getVideoTime(screen: typeof import('@testing-library/react').screen) {
 }
 
 describe('useFrameStep', () => {
-  it('avança 1/fps ao chamar stepForward()', () => {
+  it('avança para o centro do próximo frame ao chamar stepForward()', () => {
+    // t=1s em 30fps é a divisa do frame 30 → alvo = centro do frame 31
     render(<Harness fps={30} initial={1} duration={10} />)
     fireEvent.click(screen.getByText('forward'))
-    expect(getVideoTime(screen)).toBeCloseTo(1 + 1 / 30, 5)
+    expect(getVideoTime(screen)).toBeCloseTo(31.5 / 30, 5)
   })
 
-  it('recua 1/fps ao chamar stepBackward()', () => {
+  it('recua para o centro do frame anterior ao chamar stepBackward()', () => {
+    // t=2s em 30fps é a divisa do frame 60 → alvo = centro do frame 59
     render(<Harness fps={30} initial={2} />)
     fireEvent.click(screen.getByText('backward'))
-    expect(getVideoTime(screen)).toBeCloseTo(2 - 1 / 30, 5)
+    expect(getVideoTime(screen)).toBeCloseTo(59.5 / 30, 5)
+  })
+
+  it('mira o centro mesmo partindo de um tempo ligeiramente antes da divisa', () => {
+    // Erro de ponto flutuante típico: 0.9999999 ainda exibe o frame 29;
+    // avançar deve mostrar o frame 30 (centro em 30.5/30), não "ficar parado"
+    render(<Harness fps={30} initial={0.9999999} duration={10} />)
+    fireEvent.click(screen.getByText('forward'))
+    expect(getVideoTime(screen)).toBeCloseTo(30.5 / 30, 5)
   })
 
   it('não ultrapassa a duração do vídeo', () => {
@@ -64,8 +74,9 @@ describe('useFrameStep', () => {
   })
 
   it('funciona com fps diferente de 30', () => {
+    // t=1s em 24fps é a divisa do frame 24 → alvo = centro do frame 25
     render(<Harness fps={24} initial={1} duration={100} />)
     fireEvent.click(screen.getByText('forward'))
-    expect(getVideoTime(screen)).toBeCloseTo(1 + 1 / 24, 5)
+    expect(getVideoTime(screen)).toBeCloseTo(25.5 / 24, 5)
   })
 })

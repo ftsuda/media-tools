@@ -29,9 +29,11 @@ test('T095b — imagem no CropLab permanece após navegar para TextArt e voltar'
   await page.locator('input[type="file"]').setInputFiles(PNG)
   await expect(page.locator('canvas')).toBeVisible({ timeout: 10_000 })
 
-  // Navigate to TextArt
+  // Navigate to TextArt — sem mídia própria, mostra o dropzone vazio
+  // (o input de arquivo do FileDropZone é sempre display:none, então a
+  // evidência visível é o texto do dropzone)
   await page.getByRole('link', { name: 'TextArt' }).click()
-  await expect(page.locator('input[type="file"]')).toBeVisible({ timeout: 5_000 })
+  await expect(page.getByText(/arraste uma imagem ou vídeo/i)).toBeVisible({ timeout: 5_000 })
 
   // Navigate back to CropLab — mediaStore.file still has the image File
   await page.getByRole('link', { name: 'CropLab' }).click()

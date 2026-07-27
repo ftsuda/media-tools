@@ -17,6 +17,19 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
+    // Chrome instalado (encoders reais, ex.: H.264 por hardware) — valida os
+    // caminhos de gravação que o Chromium do Playwright não tem. Gravação é
+    // sensível a tempo real: rode SERIAL e sob demanda:
+    //   $env:CHROME_E2E='1'; npx playwright test --project=chrome --workers=1
+    ...(process.env['CHROME_E2E']
+      ? [
+          {
+            name: 'chrome',
+            use: { ...devices['Desktop Chrome'], channel: 'chrome' },
+            grep: /gravar|salvar trecho|T09[36]|T10[0-3]/,
+          },
+        ]
+      : []),
   ],
   webServer: {
     command: 'npm run dev',

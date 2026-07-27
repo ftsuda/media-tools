@@ -2,6 +2,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react'
 import { CropLabPage } from './CropLabPage'
 import { useMediaStore } from '../../../shared/stores/mediaStore'
 import { useCropStore } from '../store/cropStore'
+import { useStoryboardStore } from '../store/storyboardStore'
 
 // T042 — FileDropZone aceita imagem
 // T054 — integração: upload → selecionar → ajustar saída → baixar
@@ -60,6 +61,7 @@ function makeImageFile() {
 beforeEach(() => {
   useMediaStore.setState({ file: null, url: '', mediaType: null, dimensions: null, duration: null, sourceTool: null })
   useCropStore.setState({ selection: null, outputSize: null, squareMode: false, outScale: 1 })
+  useStoryboardStore.setState({ items: [], checkedIds: [] })
   navigateMock.mockClear()
   sendMediaToToolMock.mockClear()
   renderCropMock.mockClear()
@@ -176,5 +178,69 @@ describe('CropLabPage', () => {
       'textart',
     )
     expect(navigateMock).toHaveBeenCalledWith('/textart')
+  })
+
+  // Storyboard — recortes acumulados para um único arquivo de download
+  it('exibe botão adicionar ao storyboard quando há seleção', async () => {
+    render(<CropLabPage />)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [makeImageFile()] } })
+    })
+
+    await act(async () => {
+      useCropStore.setState({ selection: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 } })
+    })
+
+    expect(screen.getByRole('button', { name: /adicionar crop ao storyboard/i })).toBeInTheDocument()
+  })
+
+  it('adicionar ao storyboard renderiza o crop e acrescenta à galeria', async () => {
+    render(<CropLabPage />)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [makeImageFile()] } })
+    })
+
+    await act(async () => {
+      useCropStore.setState({
+        selection: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 },
+        outputSize: { width: 400, height: 400 },
+      })
+    })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /adicionar crop ao storyboard/i }))
+    })
+
+    expect(renderCropMock).toHaveBeenCalled()
+    const items = useStoryboardStore.getState().items
+    expect(items).toHaveLength(1)
+    expect(items[0]!.name).toBe('photo-crop.jpg')
+  })
+
+  it('galeria do storyboard aparece após adicionar um recorte', async () => {
+    render(<CropLabPage />)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [makeImageFile()] } })
+    })
+
+    await act(async () => {
+      useCropStore.setState({
+        selection: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 },
+        outputSize: { width: 400, height: 400 },
+      })
+    })
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /adicionar crop ao storyboard/i }))
+    })
+
+    expect(screen.getByRole('list', { name: /imagens do storyboard/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /baixar storyboard/i })).toBeInTheDocument()
   })
 })

@@ -6,7 +6,7 @@ import { SegmentEditor } from '../../../shared/components/SegmentEditor'
 import { useMediaStore } from '../../../shared/stores/mediaStore'
 import { sendSegmentsToTextArt } from '../../../shared/utils/sendMediaToTool'
 import { useFrameExtractorStore } from '../store/frameExtractorStore'
-import { useClipRecorder } from '../hooks/useClipRecorder'
+import { useClipRecorder, type ClipOutputFormat } from '../hooks/useClipRecorder'
 import { useGifExport } from '../hooks/useGifExport'
 import { recommendedBitrate } from '../utils/recommendedBitrate'
 import type { Segment } from '../../../types'
@@ -32,6 +32,7 @@ export function ClipSection({ videoRef, mediaUrl, baseName }: ClipSectionProps) 
   const [bitrate, setBitrate] = useState(5)
   const [noAudio, setNoAudio] = useState(false)
   const [outputHeight, setOutputHeight] = useState<number | null>(null)
+  const [outputFormat, setOutputFormat] = useState<ClipOutputFormat>('auto')
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
 
@@ -41,7 +42,8 @@ export function ClipSection({ videoRef, mediaUrl, baseName }: ClipSectionProps) 
 
   const isRecording = recordingState === 'recording'
   const isStopping = recordingState === 'stopping'
-  const isBusy = isRecording || isStopping || isExportingGif
+  const isConverting = recordingState === 'converting'
+  const isBusy = isRecording || isStopping || isConverting || isExportingGif
 
   useEffect(() => {
     const video = videoRef.current
@@ -155,17 +157,33 @@ export function ClipSection({ videoRef, mediaUrl, baseName }: ClipSectionProps) 
           </select>
         </label>
 
+        <label className="d-flex align-items-center gap-1 small">
+          Formato:
+          <select
+            className="form-select form-select-sm"
+            style={{ width: 'auto' }}
+            value={outputFormat}
+            disabled={isBusy}
+            aria-label="Formato de saída do trecho"
+            title="MP4 converte após a gravação (vídeo sem perda; áudio re-encodado para AAC)"
+            onChange={(e) => setOutputFormat(e.target.value as ClipOutputFormat)}
+          >
+            <option value="auto">MKV (rápido)</option>
+            <option value="mp4">MP4 (compatível)</option>
+          </select>
+        </label>
+
         {!isRecording && !isStopping ? (
           <button
             type="button"
             className="btn btn-sm btn-danger"
-            onClick={() => startRecording(bitrate, noAudio, outputHeight)}
-            disabled={segments.length === 0 || isExportingGif}
+            onClick={() => startRecording(bitrate, noAudio, outputHeight, outputFormat)}
+            disabled={segments.length === 0 || isExportingGif || isConverting}
             aria-label="Salvar trecho"
             title={segments.length === 0 ? 'Marque ao menos um segmento' : 'Reproduz os segmentos e salva o vídeo'}
           >
             <i className="fa-solid fa-circle" aria-hidden="true" />
-            {' '}Salvar trecho
+            {' '}{isConverting ? 'Convertendo para MP4...' : 'Salvar trecho'}
           </button>
         ) : (
           <button

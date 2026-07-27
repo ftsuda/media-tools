@@ -1,267 +1,194 @@
-# Planejamento de Tasks — App Unificado de Ferramentas de Mídia
+# Planejamento de Tasks — Exportação de Trechos e Player Unificado
 
-Migração das três ferramentas HTML standalone para um único app **React 19 + TypeScript + Vite**,
-seguindo o modelo **TDD** (Vitest + RTL para unit/componente, Playwright para E2E).
+Segundo ciclo de trabalho do app **React 19 + TypeScript + Vite**. O primeiro ciclo
+(migração das três ferramentas HTML para o app unificado, T001–T095) está arquivado em
+[TASKS_OLD01.md](TASKS_OLD01.md); as decisões daquele ciclo, em
+[DECISOES-TECNICAS_OLD01.md](DECISOES-TECNICAS_OLD01.md).
 
-## Stack
+Este ciclo tem dois objetivos:
 
-| Camada | Tecnologia |
-|---|---|
-| Framework | React 19 + TypeScript + Vite |
-| Roteamento | React Router v6 (`/frames`, `/crop`, `/textart`) |
-| Estado | Zustand |
-| UI / Estilos | Bootstrap 5 (utilitários) + Font Awesome 6 + react-bootstrap (apenas Modal/Accordion/etc.) |
-| Canvas | Canvas API pura |
-| Testes unit/componente | Vitest + React Testing Library + jsdom |
-| Testes E2E | Playwright |
-| Persistência | localStorage (preferências simples) + IndexedDB (overlays, segmentos) |
-
-## Estrutura de pastas (alvo)
-
-```
-src/
-  app/                     # Router, AppLayout, ThemeProvider
-  features/
-    frame-extractor/       # Extração de frames de vídeo
-    crop-lab/              # Recorte e redimensionamento de imagens
-    text-art/              # Overlays + gravação de vídeo
-  shared/
-    components/            # FileDropZone, VideoPlayer, ResolutionPicker, ThemeToggle…
-    hooks/                 # useMediaLoader, useFpsDetection…
-    stores/                # mediaStore, preferencesStore
-    utils/                 # formatTime, resolveMime, getOutputSize, download
-    services/              # localStorageService, indexedDBService
-e2e/                       # Testes Playwright
-```
-
----
+1. **Eliminar os engasgos e travamentos** do vídeo gerado ao salvar trechos, tanto no
+   Frame Extractor quanto no TextArt — trocando a gravação em tempo real por
+   exportação offline com WebCodecs.
+2. **Unificar o player de vídeo**, seus controles de tela e a integração com o teclado
+   em um único componente reutilizável pelas duas ferramentas.
 
 ## Convenção de tasks
 
-Cada task segue o ciclo TDD:
+Mantida do ciclo anterior. Cada task segue o ciclo TDD:
+
 1. **Red** — escrever o teste que falha
 2. **Green** — implementar o mínimo para passar
 3. **Refactor** — limpar sem quebrar
 
-Tasks marcadas com `[canvas]` têm lógica testada via hook (Vitest) e renderização visual via E2E (Playwright).
+Tasks marcadas com `[canvas]` têm lógica testada via hook (Vitest) e resultado visual
+via E2E (Playwright). Tasks marcadas com `[e2e]` só podem ser verificadas em navegador
+real — WebCodecs e `requestVideoFrameCallback` não existem no jsdom.
+
+## Escopo definido
+
+| Item | Decisão |
+|---|---|
+| Estratégia de exportação | Offline (WebCodecs via `mediabunny`) como **caminho único**. Os dois hooks de `MediaRecorder` são apagados — sem fallback, sem contornos |
+| Navegadores-alvo | Chrome / Edge apenas |
+| Alcance do player unificado | Frame Extractor + TextArt (CropLab fica fora) |
+| Dependências novas | **Nenhuma** — `mediabunny@^1.50.8` já está no `package.json` e WebCodecs é API nativa |
 
 ---
 
-## FASE 0 — Scaffolding e Infraestrutura ✅ concluída em 2026-05-30
+## Inventário de defeitos
 
-> Setup manual (sem `create-vite`) por diretório não vazio. Config Vitest separada em `vitest.config.ts`
-> por incompatibilidade de tipos entre Vite 6.4.2 (projeto) e Vite 5.4.21 (empacotado pelo Vitest 2.1.9).
-> Detalhes em [DECISOES-TECNICAS.md](DECISOES-TECNICAS.md) (DT-001 a DT-009).
+Levantamento que originou este plano. Cada task de correção referencia o `D` que resolve.
 
-| ID | Task | TDD / Entregável | Status |
+| ID | Defeito | Efeito percebido | Origem |
 |---|---|---|---|
-| T001 | Criar projeto Vite + React 19 + TS (setup manual) | Projeto buildável sem erros | ✅ |
-| T002 | Instalar e configurar Vitest + RTL + jsdom; teste smoke passando (`App renders`) | `vitest run` verde | ✅ |
-| T003 | Instalar e configurar Playwright; smoke E2E (app carrega e exibe título) | `playwright test` verde | ✅ |
-| T004 | Instalar Bootstrap 5, Font Awesome 6, react-bootstrap; importar CSS global | Estilos importados no `main.tsx` | ✅ |
-| T005 | Instalar Zustand e React Router v6 | Importações sem erro de tipos | ✅ |
-| T006 | Criar estrutura de pastas alvo com barrel files (`index.ts`) e tipos globais | `tsc -b` limpo | ✅ |
+| D01 | `mr.pause()` / `mr.resume()` na emenda entre segmentos cria buraco de timestamp | Quadro congelado exatamente no ponto de corte | [useClipRecorder.ts:250](src/features/frame-extractor/hooks/useClipRecorder.ts#L250), [useMediaRecorder.ts:226](src/features/text-art/hooks/useMediaRecorder.ts#L226) |
+| D02 | Fim do segmento detectado por `timeupdate` (~250 ms no Chrome) | Corte sai até 250 ms depois do marcado; sobra de conteúdo | [useClipRecorder.ts:238](src/features/frame-extractor/hooks/useClipRecorder.ts#L238), [useMediaRecorder.ts:214](src/features/text-art/hooks/useMediaRecorder.ts#L214) |
+| D03 | `captureStream(30)` fixo, ignorando o fps real da fonte (24 / 25 / 29,97 / 50 / 60) | Cadência irregular, quadros duplicados e descartados | [useClipRecorder.ts:103](src/features/frame-extractor/hooks/useClipRecorder.ts#L103), [useMediaRecorder.ts:81](src/features/text-art/hooks/useMediaRecorder.ts#L81) |
+| D04 | Loop de desenho em `requestAnimationFrame`, desacoplado dos quadros decodificados | Jitter de tempo entre quadros gravados | [useClipRecorder.ts:105](src/features/frame-extractor/hooks/useClipRecorder.ts#L105), [useCanvasRenderer.ts:241](src/features/text-art/hooks/useCanvasRenderer.ts#L241) |
+| D05 | Jank da main thread entra no arquivo: re-render a cada `timeupdate`, `blur(24px)` por quadro | Engasgo aleatório proporcional à carga da máquina | [ClipSection.tsx:51](src/features/frame-extractor/components/ClipSection.tsx#L51), [TextArtPage.tsx:69](src/features/text-art/components/TextArtPage.tsx#L69), [useCanvasRenderer.ts:135](src/features/text-art/hooks/useCanvasRenderer.ts#L135) |
+| D06 | Aba em segundo plano suspende o `rAF`; o áudio continua | Trecho congelado com áudio correndo | mesmo loop de D04 |
+| D07 | MKV/WebM do `MediaRecorder` sai sem duração e sem índice de cues | Player não sabe a duração; busca trava ou volta ao mesmo keyframe | contornado em [e2e/recordingAnalysis.ts:35](e2e/recordingAnalysis.ts#L35) |
+| D08 | Atalhos ← → e botão de reverso permanecem ativos durante a gravação | Uma seta pausa o vídeo e congela o arquivo em produção | [useKeyboardFrameStep.ts:38](src/shared/hooks/useKeyboardFrameStep.ts#L38), [useReversePlayback.ts:29](src/shared/hooks/useReversePlayback.ts#L29) |
+| D09 | Sem listener de `ended`: se o fim do último segmento ≥ duração, o `timeupdate` nunca ultrapassa | Frame Extractor não para sozinho; usuário precisa clicar em "Parar" | [useClipRecorder.ts:243](src/features/frame-extractor/hooks/useClipRecorder.ts#L243) |
+| D10 | Segmentos não são ordenados, validados quanto a sobreposição, nem limitados à duração | Saltos para trás entre segmentos; conteúdo duplicado | [frameExtractorStore.ts `addSegment`](src/features/frame-extractor/store/frameExtractorStore.ts), `textArtStore` equivalente |
+| D11 | No Frame Extractor o vídeo vem do canvas e o áudio de `video.captureStream()`; no TextArt o áudio passa por `createMediaElementSource` | Dessincronia A/V que se acumula a cada emenda | [useClipRecorder.ts:112](src/features/frame-extractor/hooks/useClipRecorder.ts#L112), [useMediaRecorder.ts:38](src/features/text-art/hooks/useMediaRecorder.ts#L38) |
+| D12 | Piso `MIN_RECORD_HEIGHT = 240` amplia vídeos pequenos sem avisar | Saída com resolução diferente da pedida | [useClipRecorder.ts:87](src/features/frame-extractor/hooks/useClipRecorder.ts#L87) |
+
+D01–D04, D06, D07 e D09–D12 desaparecem por construção na exportação offline.
+D05 deixa de importar (não há prazo de tempo real a cumprir). D08 é resolvido no
+componente unificado de player.
 
 ---
 
-## FASE 1 — Utilitários Compartilhados ✅ concluída em 2026-05-30
+## Duplicações a eliminar
 
-> Bug documentado: `1.001 * 1000` em IEEE-754 retorna `1000.9999...`. Resolvido com
-> epsilon de `0.001` no `formatTime` (DT documentado na função via comentário inline).
-> `URL.createObjectURL/revokeObjectURL` adicionados ao `src/test/setup.ts` pois jsdom
-> não os implementa nativamente.
+Levantamento que originou a FASE 13.
 
-Tasks de pura lógica — 100% testáveis com Vitest, sem DOM.
+| Duplicação | Ocorrências |
+|---|---|
+| Efeito de rastreio de `currentTime` / `duration` | [ClipSection.tsx:48-67](src/features/frame-extractor/components/ClipSection.tsx#L48-L67), [TextArtPage.tsx:66-85](src/features/text-art/components/TextArtPage.tsx#L66-L85), [useVideoPlayer.ts:27-50](src/shared/hooks/useVideoPlayer.ts#L27-L50) |
+| Duas barras de busca simultâneas para o mesmo vídeo | `<input>` interno do [VideoPlayer.tsx:47](src/shared/components/VideoPlayer.tsx#L47) + [SeekBarWithSegments.tsx:40](src/shared/components/SeekBarWithSegments.tsx#L40), ambas com `data-video-seek` |
+| Segmentos em dois stores com CRUD e validação próprios | `frameExtractorStore.segments`, `textArtStore.segments` |
+| Estado de gravação em dois stores | `recordingState` nos mesmos dois stores |
+| Controles de gravação | [RecordingControls.tsx](src/features/text-art/components/RecordingControls.tsx) vs. bloco embutido em [ClipSection.tsx:113-226](src/features/frame-extractor/components/ClipSection.tsx#L113-L226) |
+| Hooks de gravação ~90% idênticos | [useClipRecorder.ts](src/features/frame-extractor/hooks/useClipRecorder.ts) e [useMediaRecorder.ts](src/features/text-art/hooks/useMediaRecorder.ts) |
+| Wrapper de `SegmentEditor` | [text-art/components/SegmentEditor.tsx](src/features/text-art/components/SegmentEditor.tsx) sobre o compartilhado |
+| FPS detectado fica preso no `VideoPlayer` | [VideoPlayer.tsx:25](src/shared/components/VideoPlayer.tsx#L25) — gravador, passo de quadro e GIF precisam dele |
+
+---
+
+## FASE 10 — Rede de segurança de testes
+
+Nenhuma linha do pipeline é alterada antes desta fase. Os testes aqui **devem falhar**
+contra o código atual — é o "Red" do ciclo inteiro. Sem eles não há como afirmar que
+o engasgo sumiu.
 
 | ID | Task | Testes | Status |
 |---|---|---|---|
-| T007 | `formatTime(seconds): string` — `"MM:SS.mmm"` | 6 casos (0 s, 61.5 s, 3600 s, FP edge) | ✅ |
-| T008 | `resolveMime(filename): string` — extensão → MIME | 20 casos (todos os formatos + case-insensitive) | ✅ |
-| T009 | `getOutputSize(natural, preset): {w,h}` — original/scale/width/height | 9 casos (arredondamento, proporção, cópia) | ✅ |
-| T010 | `downloadBlob(blob, filename): void` — anchor temporário + revogação | 3 casos (URL criada, download, ordem de revogação) | ✅ |
-| T011 | `clamp(v, min, max): number` e `lerp(a, b, t): number` — helpers de canvas | 10 casos (limites, floats, interpolação) | ✅ |
+| T096 | Fixture determinística: gerar no `global-setup` um vídeo **CFR** (25 fps, 4 s, 320×180) via `mediabunny` (`Output` + `CanvasSource.add(t, 1/25)`), com cada quadro pintado numa cor que codifica seu índice (`r = idx & 0xff`, `g`/`b` como verificação) | E2E: fixture existe, `Input` relê 100 quadros com deltas de 40 ms | ☐ |
+| T097 | Fixture CFR **com trilha de áudio**: tom cuja frequência muda a cada 0,5 s (permite localizar o instante da fonte a partir do áudio exportado) | E2E: faixa de áudio presente, duração declarada correta | ☐ |
+| T098 | `e2e/clipAnalysis.ts` — analisador que abre o arquivo baixado com `mediabunny.Input` e devolve `{ duração declarada, nº de quadros, timestamps, índices de origem lidos da cor }` | Vitest: parsing dos índices a partir de amostras de cor sintéticas | ☐ |
+| T099 | Asserções de qualidade reutilizáveis: `assertCadenciaConstante` (desvio máx. entre deltas ≤ 1 ms), `assertSemQuadroDuplicado`, `assertSemBuracoNaEmenda`, `assertDuracaoDeclarada` | Vitest: cada asserção falha com entrada sintética defeituosa | ☐ |
+| T100 | `[e2e]` Frame Extractor: exportar 1 segmento de 1 s → aplicar as 4 asserções (**Red** contra o código atual — D02, D03, D04, D07) | E2E: cadência, duração e quadros-limite exatos | ☐ |
+| T101 | `[e2e]` Frame Extractor: exportar 3 segmentos não contíguos → asserção de emenda (**Red** — D01) | E2E: nenhum quadro repetido no ponto de junção; nº de quadros = soma esperada | ☐ |
+| T102 | `[e2e]` Frame Extractor: segmentos fora de ordem e sobrepostos → saída ordenada e sem duplicação (**Red** — D10) | E2E: índices de origem monotônicos | ☐ |
+| T103 | `[e2e]` Frame Extractor: último segmento terminando na duração do vídeo → exportação encerra sozinha (**Red** — D09) | E2E: download recebido sem clicar em "Parar" | ☐ |
+| T104 | `[e2e]` TextArt: exportar segmento com overlay de texto animado → overlay presente nos quadros certos e cadência constante (**Red** — D03, D04, D05) | E2E: cor do overlay presente na janela de tempo declarada | ☐ |
+| T105 | `[e2e]` TextArt: exportar com `blurredBgMode` ligado → 9:16 e cadência constante (**Red** — D05) | E2E: proporção 9:16 e sem quadro descartado | ☐ |
+| T106 | `[e2e]` A/V: exportar com áudio → frequência do tom em cada instante corresponde ao trecho de origem (**Red** — D11) | E2E: análise FFT por janela, desvio ≤ 40 ms | ☐ |
+
+**Critério de saída da fase:** T100–T106 documentadamente vermelhos, com o modo de falha
+de cada um anotado. Esses números são a linha de base contra a qual a FASE 11 é medida.
 
 ---
 
-## FASE 2 — Layout e Tema ✅ concluída em 2026-05-30
+## FASE 11 — Núcleo de exportação offline
 
-> `createBrowserRouter` falha em jsdom (usa `fetch` via undici internamente). Solução: App.test.tsx
-> usa `createMemoryRouter` + `ThemeProvider` diretamente. O `App.tsx` de produção continua com
-> `createBrowserRouter`. `vi.mocked().mockClear()` necessário no `beforeEach` do `useMediaLoader.test.ts`
-> para resetar contagem de chamadas entre testes.
+Módulo novo em `src/shared/export/`, sem dependência de React. Toda a lógica é testável
+em Vitest com fontes sintéticas; a integração com WebCodecs é coberta pelos `[e2e]` da FASE 10.
 
 | ID | Task | Testes | Status |
 |---|---|---|---|
-| T012 | `AppLayout` — header + abas (`/frames`, `/crop`, `/textart`) + `<Outlet>` | 5 casos (links, aba ativa, outlet) | ✅ |
-| T013 | `ThemeProvider` + `ThemeToggle` — dark/light via `data-bs-theme`, persiste localStorage | 7 casos (padrão dark, restaura light, toggle, persistência) | ✅ |
-| T014 | `FileDropZone` — clique, drag-and-drop, `accept` prop | 8 casos (role, accept, click, change, dragover, dragleave, drop, children) | ✅ |
-| T015 | `useMediaLoader` — `File` → `{url, type, name, revoke()}` | 7 casos (null, url, tipo vídeo/imagem, nome, revoke, troca de arquivo) | ✅ |
+| T107 | `openMediaInput(file): Promise<MediaInput>` — abre com `Input` + `BlobSource`, expõe faixas de vídeo/áudio, fps, dimensões e duração; erro tipado quando o codec não é decodificável | Vitest com `Input` mockado: faixas expostas, erro tipado | ☐ |
+| T108 | `buildTimeline(segments, duration, fps)` — ordena por `start`, funde sobreposições, limita à duração, descarta segmentos degenerados e devolve `{ trechos, quadrosTotais, mapa tempoSaída → tempoFonte }` (D10) | Vitest: 12 casos (fora de ordem, sobrepostos, adjacentes, além da duração, vazios, invertidos) | ☐ |
+| T109 | `FrameComposer` — contrato `(quadro, contexto) => void` que desenha um `VideoSample` no canvas de saída. Implementação `passthroughComposer` (cópia, com redimensionamento opcional) | Vitest: `drawImage` com as dimensões calculadas; dimensões sempre pares | ☐ |
+| T110 | `exportClipVideo` — para cada trecho, `VideoSampleSink.samples(início, fim)`; desenha via composer; `CanvasSource.add(tSaída, 1/fps)` com timestamps **contínuos** entre trechos (D01, D02, D03, D04) | Vitest com sinks/sources falsos: timestamps contínuos e monotônicos, nº de quadros = `buildTimeline` | ☐ |
+| T111 | Gestão de memória e backpressure: `VideoSample.close()` sempre em `finally`; `await source.add(...)` a cada quadro | Vitest: `close` chamado 1× por quadro, inclusive quando o composer lança | ☐ |
+| T112 | `exportClipAudio` — `AudioBufferSink` recortado nos mesmos limites, concatenado sem intervalo em `AudioBufferSource`; opção "sem áudio" não cria a faixa (D11) | Vitest: soma das amostras = duração da timeline; sem áudio → nenhuma faixa | ☐ |
+| T113 | Seleção de contêiner e codec: MP4/H.264+AAC direto, WebM/VP9+Opus alternativo; `canEncode` consultado antes de iniciar (D07) | Vitest: formato escolhido por preferência e por suporte reportado | ☐ |
+| T114 | Progresso e cancelamento: callback `onProgress(0..1)` por quadro e `AbortSignal` que fecha `Input` e `Output` sem vazar | Vitest: progresso monotônico; abort interrompe e libera | ☐ |
+| T115 | `checkExportSupport(file)` — guarda de suporte: verifica `VideoDecoder`/`VideoEncoder` e o codec da fonte **antes** de habilitar o botão, devolvendo o motivo exato da recusa | Vitest: true/false conforme globals; motivo por tipo de recusa | ☐ |
+| T116 | `exportClip` — fachada que orquestra T107–T115 e devolve `Blob` + metadados; erros tipados (`CodecNaoSuportado`, `FonteIlegivel`, `Cancelado`) que a interface traduz em mensagem | Vitest: fluxo feliz e cada ramo de erro | ☐ |
 
 ---
 
-## FASE 3 — Player de Vídeo Compartilhado ✅ concluída em 2026-05-30
-
-> `HTMLVideoElement.prototype.play/pause` mockados no `setup.ts`. `currentTime` herdado de
-> `HTMLMediaElement.prototype` (não é own property); o mock via WeakMap no prototype funciona.
-> Bug: slider com `max={duration=0}` clipa qualquer valor para 0 em jsdom — solução: setar
-> `duration` via `durationchange` antes de testar o seek. `RefObject<T|null>` no React 19.
-> Decisões registradas no DECISOES-TECNICAS.md.
-
-Usado em Frame Extractor e TextArt. Lógica em hooks testáveis; renderização E2E.
+## FASE 12 — Integração nas duas ferramentas
 
 | ID | Task | Testes | Status |
 |---|---|---|---|
-| T016 | `useVideoPlayer` — play/pause/seek/mute/togglePlay + eventos DOM | 10 casos via harness component | ✅ |
-| T017 | `VideoPlayer` — `<video>`, play/pause button, tempo formatado | 4 casos | ✅ |
-| T018 | `VideoPlayer` — seek bar interativa | 2 casos (slider + currentTime) | ✅ |
-| T019 | `VideoPlayer` — mute toggle | 2 casos | ✅ |
-| T020 | `useFrameStep` — ±1/fps com clamp nos limites | 5 casos | ✅ |
-| T021 | `VideoPlayer` — botões frame anterior/próximo | 2 casos | ✅ |
-| T022 | `useReversePlayback` — setInterval, pause, stop, auto-stop em 0 | 6 casos (fake timers) | ✅ |
-| T023 | `VideoPlayer` — botão reverso | 1 caso | ✅ |
-| T024 | `useFpsDetection` + `normalizeFps` | 4 casos detecção + 9 normalização | ✅ |
-| T025 | `VideoPlayer` — select FPS com opções STANDARD_FPS | 2 casos | ✅ |
+| T117 | `useClipExport(fonte, composer)` — hook único que substitui `useClipRecorder` e a parte de gravação de `useMediaRecorder`: estado (`idle` / `exporting` / `error`), progresso, cancelamento, download | Vitest: transições de estado; `downloadBlob` chamado com o nome certo | ☐ |
+| T118 | Exclusão de `useClipRecorder`, `useMediaRecorder`, `recorderMime` e `convertToMp4` — com o MP4 escrito direto pelo `Output`, todo o caminho de `MediaRecorder` vira código morto, junto com o aquecimento de encoder, o guarda de `blob.size < 2048` e os `alert()` de falha | `tsc -b` limpo; nenhuma importação órfã; testes dos hooks removidos junto | ☐ |
+| T119 | Frame Extractor migrado para `useClipExport` com `passthroughComposer`; `ClipSection` passa a mostrar progresso real em vez de "Salvar trecho"/"Parar" | RTL: barra de progresso; botão cancelar; T100–T103 verdes | ☐ |
+| T120 | `overlayComposer` do TextArt — desenha quadro + overlays no tempo da fonte + modo 9:16 borrado, reaproveitando `drawOverlay` e `drawBlurredBg` sem passar pelo canvas de pré-visualização (D05) | Vitest: ordem das chamadas no ctx; tempo do overlay = tempo da fonte, não `performance.now()` | ☐ |
+| T121 | TextArt migrado para `useClipExport` com `overlayComposer`. A duração da saída vem sempre dos instantes inicial e final do trecho — com vídeo, decodificando a fonte; com imagem estática, gerando `(fim − início) × fps` quadros da mesma imagem | RTL + `[e2e]`: T104, T105 verdes; imagem estática de trecho 0→3 s produz vídeo de 3 s | ☐ |
+| T121a | Editor de trechos disponível também para imagem estática: hoje o bloco é condicionado a `info.type === 'video'` ([TextArtPage.tsx:303](src/features/text-art/components/TextArtPage.tsx#L303)), o que deixa a imagem sem como declarar início e fim | RTL: editor presente com imagem carregada; trecho declarado alimenta a exportação | ☐ |
+| T121b | Relógio da pré-visualização de imagem estática passa a percorrer o trecho, em vez do laço infinito de `performance.now()` ([useCanvasRenderer.ts:287](src/features/text-art/hooks/useCanvasRenderer.ts#L287)) — pré-visualização e arquivo exportado passam a mostrar a mesma coisa | Vitest: `drawOverlay` recebe tempo dentro de `[início, fim]`; RTL: animação reinicia no início do trecho | ☐ |
+| T122 | `MIN_RECORD_HEIGHT` deixa de existir; resolução de saída respeitada exatamente, com dimensões pares (D12) | Vitest: 100×100 sai 100×100; ímpar vira par por arredondamento | ☐ |
+| T123 | Opção "Formato" passa a MP4 / WebM escritos direto pelo `Output`; some a escolha "MKV (rápido) / MP4 (compatível)", que só existia porque o muxer MP4 do `MediaRecorder` gerava timestamps deslocados | RTL: seleção de formato reflete no `Output`; nenhuma etapa de conversão pós-exportação | ☐ |
+| T124 | Estado de exportação unificado: um único `exportState` compartilhado, removido de `frameExtractorStore` e `textArtStore` | Vitest: store compartilhado; ferramentas não têm mais `recordingState` próprio | ☐ |
+
+**Critério de saída da fase:** T100–T106 verdes. Engasgo, congelamento na emenda e duração
+ausente deixam de reproduzir.
 
 ---
 
-## FASE 4 — Zustand Stores
+## FASE 13 — Componente único de player
 
-Cada store tem seus próprios testes de estado (Vitest direto no store).
+Objetivo do segundo pedido: player, controles de tela e teclado num só componente, usado
+pelas duas ferramentas. O TextArt continua exibindo o canvas como superfície visível e o
+`<video>` oculto — a diferença é que passa a ser o **mesmo** componente, configurado por prop.
 
-| ID | Task | Testes |
-|---|---|---|
-| T026 | `preferencesStore` — `theme`, `fps`, `outputPreset`; persiste em localStorage | Vitest: set/get, hydrate do storage |
-| T027 | `mediaStore` — `file`, `url`, `mediaType ('image'\|'video')`, `dimensions`, `duration`, `clear()` | Vitest: ações e seletores |
-| T028 | `frameExtractorStore` — lista de frames `{id, time, dataUrl, source}`, frame selecionado | Vitest: add, select, clear |
-| T029 | `cropStore` — `selection {x,y,w,h}`, `outputSize`, `squareMode`, `outScale` | Vitest: ações de seleção |
-| T030 | `textArtStore` — lista de overlays, overlay selecionado, lista de segmentos, estado de gravação | Vitest: CRUD de overlays e segmentos |
+```
+shared/player/
+  VideoWorkbench.tsx      # composição pronta: superfície + transporte + timeline + trechos
+  VideoPlayerProvider.tsx # contexto: dá acesso ao controlador sem prop drilling
+  PlayerSurface.tsx       # <video> visível OU oculto atrás de um canvas externo
+  PlayerTransport.tsx     # play/pause, reverso, ±1 quadro, mudo, tempo, seletor de fps
+  PlayerTimeline.tsx      # barra ÚNICA de busca, com os segmentos desenhados
+  useVideoController.ts   # dono do elemento: estado, fps, passo de quadro, reverso
+  useVideoShortcuts.ts    # registro central de atalhos
+  segmentsSlice.ts        # fatia Zustand de segmentos, com ordenação e validação
+```
 
----
-
-## FASE 5 — Frame Extractor
-
-| ID | Task | Testes |
-|---|---|---|
-| T031 | `FrameExtractorPage` — monta `FileDropZone` (accept video), carrega no `mediaStore` | RTL: aceita arquivo de vídeo |
-| T032 | `FrameExtractorPage` — exibe `VideoPlayer` após carga; `[canvas]` | RTL: player visível |
-| T033 | `useCaptureFrame` hook — desenha frame atual do vídeo em canvas off-screen, retorna `dataUrl` | Vitest: canvas `drawImage` chamado |
-| T034 | `useManualCapture` — captura frame atual, insere ordenado por tempo no `frameExtractorStore` | Vitest: ordem por `currentTime` |
-| T035 | `useAutoExtraction` hook — N frames (3–50) entre `startPct` e `endPct`; seek → `seeked` → captura | Vitest: número de frames, progresso |
-| T036 | `ExtractionControls` — campos nº frames, início %, fim %; botão extrair com barra de progresso | RTL: valores e validação |
-| T037 | `FrameGrid` component — grade de thumbnails, badge (auto/manual), shimmer durante captura | RTL: items renderizados, estados |
-| T038 | `FrameItem` component — exibe thumbnail, tempo, seleção ao clicar | RTL: click → frame selecionado no store |
-| T039 | `ResolutionPicker` component — presets 320/640/1280/1920/original | RTL: valor padrão, mudança |
-| T040 | `downloadFrame` — canvas off-screen na resolução escolhida → JPEG 0.92 → download | Vitest: `toBlob` chamado com qualidade correta |
-| T041 | `FrameExtractorPage` — integração completa: upload → extrair → selecionar → download | RTL end-to-end do fluxo |
-
----
-
-## FASE 6 — CropLab ✅ concluída em 2026-05-30
-
-| ID | Task | Testes `[canvas]` |
-|---|---|---|
-| T042 | `CropLabPage` — monta `FileDropZone` (accept image), carrega no `mediaStore` | RTL: aceita arquivo de imagem |
-| T043 | `useCropCanvas` hook — renderiza imagem em canvas limitado a 1400×900 mantendo proporção (`dispRatio`) | Vitest: dimensões calculadas |
-| T044 | `CropCanvas` component — exibe canvas; overlay escurecido fora da seleção | RTL: elemento canvas presente |
-| T045 | `useCropSelection` hook — criar seleção arrastando (mousedown → mousemove → mouseup) | Vitest: rect normalizado |
-| T046 | `useResizeHandles` hook — 8 handles; hit-test; cursos dinâmicos; mover seleção | Vitest: índice do handle por posição |
-| T047 | `constrainSquareResize` — âncora fixa no canto oposto ao arrastar com Shift | Vitest: w === h após constrain |
-| T048 | `ThirdsGrid` — desenha grade de terços sobre a seleção | Vitest: 4 linhas no ctx |
-| T049 | `useTouchCrop` hook — touch equivalente ao mouse na seleção e handles | Vitest: tradução de `Touch` para coordenadas |
-| T050 | `OutputSizeControls` — campos largura/altura px (mantêm proporção via `outScale`); badge % | RTL: input vinculado ao store |
-| T051 | `ScalePresets` component — botões 25/50/75/100% atualizam `OutputSizeControls` | RTL: clique atualiza campos |
-| T052 | `VerticalPresets` component — presets 9:16, 4:5, 1:1, 16:9; aplica proporção na seleção | RTL: ratio correto após clique |
-| T053 | `saveCrop` — canvas off-screen nas dimensões de saída → `toBlob` → download | Vitest: qualidade 0.93; GIF→PNG |
-| T054 | `CropLabPage` — integração: upload → selecionar → ajustar saída → baixar | RTL end-to-end |
+| ID | Task | Testes | Status |
+|---|---|---|---|
+| T125 | `useVideoController(url)` — funde `useVideoPlayer`, `useFrameStep`, `useReversePlayback` e `useFpsDetection` num controlador só; `currentTime` atualizado exclusivamente por `requestVideoFrameCallback` | Vitest via harness: play/pause/seek/mudo/passo/reverso; fps detectado exposto | ☐ |
+| T126 | `VideoPlayerProvider` + `useVideoPlayerContext` — consumidores (editor de trechos, exportador, captura de quadro) leem daí em vez de anexar listeners próprios | RTL: consumidor recebe o mesmo `videoRef`; erro claro fora do provider | ☐ |
+| T127 | `PlayerSurface` — `<video>` visível com `maxHeight` configurável, ou oculto quando a ferramenta desenha o próprio canvas (`surface="canvas"`) | RTL: os dois modos; `display:none` apenas no modo canvas | ☐ |
+| T128 | `PlayerTransport` — botões e seletor de fps, todos ligados ao contexto; desabilitados durante exportação (D08) | RTL: cada botão; estado desabilitado com `exportState !== 'idle'` | ☐ |
+| T129 | `PlayerTimeline` — barra **única** com os segmentos desenhados por cima; substitui o `<input>` interno do `VideoPlayer` e o `SeekBarWithSegments` | RTL: uma só barra na árvore; marcas na posição proporcional; seek funciona | ☐ |
+| T130 | `useVideoShortcuts` — registro central (`←`/`→` quadro, `Espaço` play/pause, `M` marcar trecho, `I`/`O` início/fim, `Home`/`End`); um único listener, ignorado em campos de formulário e **inteiramente inibido durante a exportação** (D08) | Vitest: cada atalho; nenhum efeito com foco em input; nenhum efeito exportando | ☐ |
+| T131 | `segmentsSlice` — fatia Zustand compartilhada com `addSegment` validado, ordenação por `start`, fusão de sobreposição e `clampToDuration` (D10) | Vitest: mesmos 12 casos de T108, agora no nível do store | ☐ |
+| T132 | `VideoWorkbench` — composição de superfície + transporte + timeline + editor de trechos + controles de exportação, configurável por props | RTL: monta com as duas configurações (frames / textart) | ☐ |
+| T133 | `FrameExtractorPage` migrado para `VideoWorkbench`; `ClipSection` reduzido aos controles de exportação e ao "Usar no TextArt" | RTL: fluxo atual preservado; testes existentes verdes | ☐ |
+| T134 | `TextArtPage` migrado para `VideoWorkbench` com `surface="canvas"`; efeito de tempo local removido | RTL: fluxo atual preservado; testes existentes verdes | ☐ |
+| T135 | Remoção do código morto: `VideoPlayer`, `SeekBarWithSegments`, `text-art/SegmentEditor`, `useSegments`, e os campos de segmento duplicados nos dois stores | `tsc -b` limpo; nenhuma importação órfã; suíte verde | ☐ |
 
 ---
 
-## FASE 7 — TextArt ✅ concluída em 2026-05-30
+## FASE 14 — Desempenho da pré-visualização e fechamento
 
-### 7a — Renderização e mídia
+Depois que a exportação deixa de depender da reprodução, a pré-visualização pode ser
+otimizada livremente — ela não afeta mais o arquivo gerado.
 
-| ID | Task | Testes |
-|---|---|---|
-| T055 | `TextArtPage` — upload imagem **ou** vídeo (`FileDropZone` com `accept="image/*,video/*"`) | RTL: tipos aceitos |
-| T056 | `useCanvasRenderer` hook — loop RAF: `clearRect` + desenha mídia + desenha overlays + guias | Vitest: ordem de chamadas no ctx mock |
-| T057 | `TextArtCanvas` component — canvas no tamanho nativo da mídia; thumbnail de prévia em tempo real | RTL: canvas montado |
-
-### 7b — Overlays
-
-| ID | Task | Testes |
-|---|---|---|
-| T058 | `useOverlayManager` hook — CRUD (add, update, remove, select, reorder) de overlays | Vitest: operações no `textArtStore` |
-| T059 | `TextOverlayForm` — fonte (grupos), negrito/itálico, alinhamento, tamanho, cor de texto | RTL: formulário controlado |
-| T060 | `TextOverlayForm` — contorno (cor + espessura) e sombra (cor / blur / offset) | RTL: valores aplicados |
-| T061 | `TextOverlayForm` — opacidade (0–100%) `[novo]` | RTL: slider atualiza store |
-| T062 | `EmojiPicker` component — 6 categorias; clique seleciona emoji | RTL: categorias e seleção |
-| T063 | `ImageOverlayForm` — opacidade, escala, rotação | RTL: campos vinculados |
-| T064 | `useCanvasInteraction` hook — arrastar overlay; duplo-clique cria texto; setas para ajuste fino | Vitest: delta pos, tipo de evento |
-| T065 | `useOverlayHandles` hook — handle de redimensionamento + handle de rotação (snap 15° + Shift) | Vitest: ângulos normalizados |
-| T066 | `useSnapGuides` hook — guias centro/bordas do canvas + alinhamento entre objetos | Vitest: guias geradas por posição |
-| T067 | `OverlayList` component — lista lateral; seleção; remover; reordenar (drag) | RTL: lista reativa ao store |
-
-### 7c — Animações de texto `[novo]`
-
-| ID | Task | Testes |
-|---|---|---|
-| T068 | `useTextAnimation` hook — tipo (aparecer / desaparecer / piscante), `timeStart`, `timeEnd` por overlay | Vitest: opacidade calculada em `t` |
-| T069 | `AnimationEditor` component — configurar tipo, instantes de início/fim da animação | RTL: campos habilitados só para overlays de texto/emoji |
-
-### 7d — Gravação e segmentos
-
-| ID | Task | Testes |
-|---|---|---|
-| T070 | `useSegments` hook — CRUD de segmentos `{start, end}`; validação (end > start) | Vitest: lista atualizada; erro em segmento inválido |
-| T071 | `SegmentEditor` component — adicionar, editar, remover; marcar início/fim na posição atual | RTL: botões de marcação |
-| T072 | `SeekBarWithSegments` component — barra colorida mostrando os segmentos | RTL: elementos com cor |
-| T073 | `useSegmentPlayback` hook — reproduz só os segmentos, pulando nos limites | Vitest: próximo `currentTime` após fim do segmento |
-| T074 | `useMediaRecorder` hook — `captureStream` do canvas off-screen + áudio do vídeo; bitrate; fallback MP4→WebM | Vitest: `MediaRecorder` instanciado com params corretos |
-| T075 | `RecordingControls` component — slider bitrate (2–25 Mbps), toggle sem áudio, iniciar/parar | RTL: estado de gravação reflete no store |
-
-### 7e — Gravação com fundo blurred `[novo]`
-
-| ID | Task | Testes |
-|---|---|---|
-| T076 | `useBlurredBackground` hook — composita vídeo horizontal centralizado em canvas 9:16; fundo é frame do vídeo com `filter: blur` via canvas | Vitest: dimensões de saída 9:16; `drawImage` chamado 2× |
-| T077 | `BlurredBackgroundControls` — toggle ativar modo; escolha do frame de referência | RTL: toggle habilita campo de frame |
-
-### 7f — Exportação e integração
-
-| ID | Task | Testes |
-|---|---|---|
-| T078 | `getOutputSize` para TextArt — original / 75 / 50 / 25% / 1080p / 720p / 480p (por altura) | Vitest: alturas calculadas |
-| T079 | `saveFrame` — desselecionavar overlays, exportar PNG ou JPG do canvas | Vitest: overlays sem handle ao exportar |
-| T080 | `TextArtPage` — integração completa: upload → overlay → segmento → gravar / exportar frame | RTL end-to-end |
-
----
-
-## FASE 8 — Persistência ✅ concluída em 2026-05-30
-
-| ID | Task | Testes |
-|---|---|---|
-| T081 | `localStorageService` — `get<T>`, `set`, `remove` tipados + validação de schema (Zod) | Vitest: tipos corretos; schema inválido lança |
-| T082 | `indexedDBService` — `open`, `get`, `put`, `delete`, `getAll` como Promises | Vitest com `fake-indexeddb` |
-| T083 | Middleware Zustand para `preferencesStore` — hydrate do localStorage no init | Vitest: estado restaurado |
-| T084 | Auto-save de overlays no `textArtStore` → IndexedDB (debounce 1 s) | Vitest: `put` chamado após mudança |
-| T085 | Auto-save de segmentos no `textArtStore` → IndexedDB | Vitest: `put` chamado após mudança |
-| T086 | Restore de overlays e segmentos ao montar `TextArtPage` | Vitest: store populado na montagem |
-
----
-
-## FASE 9 — Testes E2E (Playwright) ✅ concluída em 2026-05-31
-
-| ID | Task | Cenário |
-|---|---|---|
-| T087 | Setup Playwright: `baseURL`, fixtures de arquivos de teste (vídeo MP4 curto, PNG de teste) | `playwright test` verde no CI | ✅ |
-| T088 | E2E — Frame Extractor: upload vídeo → capturar frame manual → download JPEG | Download recebido | ✅ |
-| T089 | E2E — Frame Extractor: extração automática (3 frames) → grid com 3 itens | Grid com 3 itens | ✅ |
-| T090 | E2E — CropLab: upload imagem → arrastar seleção → baixar crop | Arquivo gerado | ✅ |
-| T091 | E2E — CropLab: preset vertical 9:16 → crop aplicado na proporção correta | Altura > Largura | ✅ |
-| T092 | E2E — TextArt: upload imagem → salvar frame PNG | Download PNG | ✅ |
-| T093 | E2E — TextArt: upload vídeo → iniciar gravação → parar → download | Arquivo WebM/MP4 | ✅ |
-| T094 | E2E — Tema: toggle dark/light persiste ao recarregar | `data-bs-theme` correto | ✅ |
-| T095 | E2E — Navegação: trocar entre abas preserva estado da aba anterior (mídia carregada) | Mídia presente após navegar de volta | ✅ |
+| ID | Task | Testes | Status |
+|---|---|---|---|
+| T136 | `useCanvasRenderer` passa a redesenhar por `requestVideoFrameCallback` quando a mídia é vídeo pausado ou em reprodução, em vez de `rAF` incondicional | Vitest: nenhum redesenho com vídeo pausado e sem overlay selecionado | ☐ |
+| T137 | Fim do re-render por `timeupdate`: tempo corrente exposto por ref + assinatura pontual, para que digitar em campos não dispare redesenho da página | RTL: contador de renders do `VideoWorkbench` estável durante reprodução | ☐ |
+| T138 | Mensagem clara quando `checkExportSupport` recusa a fonte: botão de exportar desabilitado com o motivo (codec não suportado, arquivo ilegível), em vez de falhar no meio da exportação | RTL: botão desabilitado e motivo exibido por tipo de recusa | ☐ |
+| T139 | Atualizar `README`/`ANALISE-FUNCIONALIDADES.md` com o novo fluxo de exportação e os atalhos consolidados | Revisão manual | ☐ |
+| T140 | Medição final: tempo de exportação e cadência para 1080p/30 e 1080p/60, registrados em [DECISOES-TECNICAS.md](DECISOES-TECNICAS.md) (DT-015) | E2E: exportação de 10 s termina em menos que o tempo real | ☐ |
 
 ---
 
@@ -269,30 +196,41 @@ Cada store tem seus próprios testes de estado (Vitest direto no store).
 
 | Fase | Tasks |
 |---|---|
-| 0 — Scaffolding | T001–T006 (6) |
-| 1 — Utilitários | T007–T011 (5) |
-| 2 — Layout e Tema | T012–T015 (4) |
-| 3 — Video Player | T016–T025 (10) |
-| 4 — Zustand Stores | T026–T030 (5) |
-| 5 — Frame Extractor | T031–T041 (11) |
-| 6 — CropLab | T042–T054 (13) |
-| 7 — TextArt | T055–T080 (26) |
-| 8 — Persistência | T081–T086 (6) |
-| 9 — E2E | T087–T095 (9) |
-| **Total** | **95 tasks** |
+| 10 — Rede de segurança de testes | T096–T106 (11) |
+| 11 — Núcleo de exportação offline | T107–T116 (10) |
+| 12 — Integração nas ferramentas | T117–T124, com T121a e T121b (10) |
+| 13 — Player unificado | T125–T135 (11) |
+| 14 — Pré-visualização e fechamento | T136–T140 (5) |
+| **Total** | **47 tasks** |
 
 ---
 
-## Ordem de desenvolvimento sugerida
+## Ordem de desenvolvimento
 
 ```
-FASE 0 → FASE 1 → FASE 2 → FASE 3 → FASE 4
-  → FASE 5 (Frame Extractor, menos complexa)
-  → FASE 6 (CropLab)
-  → FASE 7 (TextArt — 7a → 7b → 7c → 7d → 7e → 7f)
-  → FASE 8 (Persistência)
-  → FASE 9 (E2E — pode ser intercalado com cada feature)
+FASE 10  (obrigatória primeiro — define o "Red" de tudo)
+  → FASE 11 (núcleo offline, isolado, sem tocar na interface)
+  → FASE 12 (integração; T100–T106 viram verdes aqui)
+  → FASE 13 (player unificado)
+  → FASE 14 (desempenho e documentação)
 ```
 
-As Fases 5, 6 e 7 são independentes entre si após as Fases 0–4 estarem prontas,
-podendo ser desenvolvidas em paralelo por pessoas diferentes.
+As FASES 11 e 13 são independentes entre si e podem ser feitas em paralelo por pessoas
+diferentes: a 11 não toca em componentes, a 13 não toca no pipeline de exportação. A
+FASE 12 depende das duas e é o ponto de encontro.
+
+## Critérios de aceite do ciclo
+
+1. Trecho exportado com 3 segmentos não contíguos reproduz sem congelamento nas emendas.
+2. Cadência constante: desvio máximo entre timestamps consecutivos ≤ 1 ms.
+3. Corte exato: primeiro e último quadro de cada segmento correspondem aos índices
+   esperados da fonte, com tolerância de 1 quadro.
+4. Duração declarada no contêiner igual à soma dos segmentos, com tolerância de 1 quadro.
+5. Exportar com a aba em segundo plano produz arquivo idêntico ao de aba em primeiro plano.
+6. Áudio sincronizado: desvio ≤ 40 ms em qualquer ponto.
+7. Player, controles de tela e atalhos de teclado vivem em um único componente, usado
+   pelas duas ferramentas, sem barra de busca duplicada.
+8. Um só caminho de exportação: `grep -r "MediaRecorder" src/` não retorna nada, e com ele
+   somem o aquecimento de encoder, o guarda de arquivo vazio, o piso de 240 px, a escolha de
+   contêiner por tentativa e erro e a conversão pós-gravação.
+9. `vitest run`, `playwright test` e `tsc -b` verdes.

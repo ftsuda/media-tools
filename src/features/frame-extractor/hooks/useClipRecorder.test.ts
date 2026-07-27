@@ -6,6 +6,11 @@ import { useFrameExtractorStore } from '../store/frameExtractorStore'
 
 vi.mock('../../../shared/utils/download', () => ({ downloadBlob: vi.fn() }))
 
+const convertToMp4Mock = vi.hoisted(() =>
+  vi.fn(async () => new Blob(['mp4'], { type: 'video/mp4' })),
+)
+vi.mock('../../../shared/utils/convertToMp4', () => ({ convertToMp4: convertToMp4Mock }))
+
 function makeStream() {
   return {
     getTracks: () => [],
@@ -29,16 +34,24 @@ function makeVideoRef(videoWidth = 0, videoHeight = 0) {
   return { ref: { current: video }, video, stream }
 }
 
+
 function mockMediaRecorder() {
   const instance = {
     start: vi.fn(),
     stop: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(),
     mimeType: 'video/webm',
     ondataavailable: null as ((e: BlobEvent) => void) | null,
+    onstart: null as (() => void) | null,
     onstop: null as (() => void) | null,
     onerror: null as (() => void) | null,
     state: 'recording' as string,
   }
+  // Como no MediaRecorder real, start/pause/resume mudam o state sincronamente
+  instance.start.mockImplementation(() => { instance.state = 'recording' })
+  instance.pause.mockImplementation(() => { instance.state = 'paused' })
+  instance.resume.mockImplementation(() => { instance.state = 'recording' })
   const MockMR = vi.fn().mockReturnValue(instance) as unknown as typeof MediaRecorder
   MockMR.isTypeSupported = vi.fn().mockReturnValue(true)
   return { MockMR, instance }
@@ -46,6 +59,7 @@ function mockMediaRecorder() {
 
 beforeEach(() => {
   useFrameExtractorStore.setState({ segments: [], recordingState: 'idle' })
+  convertToMp4Mock.mockClear()
 })
 
 describe('useClipRecorder', () => {
@@ -73,7 +87,7 @@ describe('useClipRecorder', () => {
     globalThis.MediaRecorder = originalMR
   })
 
-  it('só inicia o MediaRecorder quando a reprodução começa (playing)', async () => {
+  it('só inicia o MediaRecorder após o seek inicial concluir e a reprodução começar', async () => {
     const { ref, video } = makeVideoRef()
     const { MockMR, instance } = mockMediaRecorder()
     instance.state = 'inactive'
@@ -83,19 +97,145 @@ describe('useClipRecorder', () => {
     useFrameExtractorStore.getState().addSegment({ start: 2, end: 5 })
 
     const { result } = renderHook(() => useClipRecorder(ref))
+    const pause = vi.spyOn(video, 'pause')
     await act(async () => {
       result.current.startRecording(5)
     })
 
-    // Durante o seek inicial, nada é gravado — evita o travamento congelado
+    // Pausa antes do seek e nada é gravado durante o seek inicial
+    expect(pause).toHaveBeenCalled()
     expect(instance.start).not.toHaveBeenCalled()
     expect(video.currentTime).toBe(2)
     expect(useFrameExtractorStore.getState().recordingState).toBe('recording')
 
+    // 'playing' disparado DURANTE o seek (vídeo já estava tocando ao clicar
+    // em gravar) não pode iniciar — gravaria preto/quadros da posição antiga
     await act(async () => {
       video.dispatchEvent(new Event('playing'))
     })
+    expect(instance.start).not.toHaveBeenCalled()
+
+    // Seek inicial concluído → inicia AQUECENDO o encoder, vídeo ainda
+    // pausado no início do segmento (o canvas mostra o quadro certo)
+    await act(async () => {
+      video.dispatchEvent(new Event('seeked'))
+    })
     expect(instance.start).toHaveBeenCalled()
+    expect(instance.pause).not.toHaveBeenCalled()
+
+    // Encoder confirmou ('onstart') → pausa a gravação e dá play
+    await act(async () => {
+      instance.onstart?.()
+    })
+    expect(instance.pause).toHaveBeenCalled()
+
+    // Reprodução começou → retoma a gravação
+    await act(async () => {
+      video.dispatchEvent(new Event('playing'))
+    })
+    expect(instance.resume).toHaveBeenCalled()
+
+    globalThis.MediaRecorder = originalMR
+  })
+
+  it('pausa a gravação no salto entre segmentos e retoma após o seek', async () => {
+    const { ref, video } = makeVideoRef()
+    const { MockMR, instance } = mockMediaRecorder()
+    instance.state = 'inactive'
+    const originalMR = globalThis.MediaRecorder
+    globalThis.MediaRecorder = MockMR
+
+    useFrameExtractorStore.getState().addSegment({ start: 0, end: 3 })
+    useFrameExtractorStore.getState().addSegment({ start: 5, end: 7 })
+
+    const { result } = renderHook(() => useClipRecorder(ref))
+    await act(async () => {
+      result.current.startRecording(5)
+    })
+    // seg[0] começa em 0 e o vídeo já está em 0 → aquecimento inicia direto
+    expect(instance.start).toHaveBeenCalled()
+    await act(async () => {
+      instance.onstart?.()
+    })
+    await act(async () => {
+      video.dispatchEvent(new Event('playing'))
+    })
+    expect(instance.resume).toHaveBeenCalledTimes(1)
+
+    // Passa do fim do 1º segmento → pausa a gravação e busca o 2º
+    await act(async () => {
+      video.currentTime = 3.1
+      video.dispatchEvent(new Event('timeupdate'))
+    })
+    // 1ª pausa = aquecimento; 2ª = salto entre segmentos
+    expect(instance.pause).toHaveBeenCalledTimes(2)
+    expect(video.currentTime).toBe(5)
+
+    // Seek concluído → retoma a gravação
+    await act(async () => {
+      video.dispatchEvent(new Event('seeked'))
+    })
+    expect(instance.resume).toHaveBeenCalledTimes(2)
+
+    globalThis.MediaRecorder = originalMR
+  })
+
+  it('ignora timeupdate com a posição antiga antes de o gravador iniciar', async () => {
+    const { ref, video } = makeVideoRef()
+    const { MockMR, instance } = mockMediaRecorder()
+    instance.state = 'inactive'
+    const originalMR = globalThis.MediaRecorder
+    globalThis.MediaRecorder = MockMR
+
+    useFrameExtractorStore.getState().addSegment({ start: 0, end: 1 })
+
+    const { result } = renderHook(() => useClipRecorder(ref))
+    // Vídeo estava tocando além do fim do segmento quando o usuário gravou
+    video.currentTime = 1.3
+    await act(async () => {
+      result.current.startRecording(5)
+    })
+
+    // Um timeupdate atrasado ainda reportando a posição antiga (1.3 >= 1)
+    // não pode encerrar a gravação que nem começou
+    video.currentTime = 1.3
+    await act(async () => {
+      video.dispatchEvent(new Event('timeupdate'))
+    })
+
+    expect(instance.stop).not.toHaveBeenCalled()
+    expect(useFrameExtractorStore.getState().recordingState).toBe('recording')
+
+    globalThis.MediaRecorder = originalMR
+  })
+
+  it('inicia direto quando o vídeo já está na posição do início do segmento', async () => {
+    const { ref, video } = makeVideoRef()
+    const { MockMR, instance } = mockMediaRecorder()
+    instance.state = 'inactive'
+    const originalMR = globalThis.MediaRecorder
+    globalThis.MediaRecorder = MockMR
+
+    useFrameExtractorStore.getState().addSegment({ start: 2, end: 5 })
+
+    const { result } = renderHook(() => useClipRecorder(ref))
+    // Vídeo já parado exatamente no início do segmento (fluxo do atalho M):
+    // não há seek, 'seeked' nunca viria — o aquecimento começa imediatamente
+    video.currentTime = 2
+    await act(async () => {
+      result.current.startRecording(5)
+    })
+    expect(instance.start).toHaveBeenCalled()
+
+    // Encoder pronto → pausa + play; reprodução → retoma
+    await act(async () => {
+      instance.onstart?.()
+    })
+    expect(instance.pause).toHaveBeenCalled()
+    await act(async () => {
+      video.dispatchEvent(new Event('playing'))
+    })
+    expect(instance.resume).toHaveBeenCalled()
 
     globalThis.MediaRecorder = originalMR
   })
@@ -121,6 +261,72 @@ describe('useClipRecorder', () => {
     expect(instance.stop).not.toHaveBeenCalled()
     expect(useFrameExtractorStore.getState().recordingState).toBe('idle')
 
+    globalThis.MediaRecorder = originalMR
+  })
+
+  it('com formato mp4, converte a gravação e baixa como .mp4', async () => {
+    const { downloadBlob } = await import('../../../shared/utils/download')
+    const { ref, video } = makeVideoRef()
+    const { MockMR, instance } = mockMediaRecorder()
+    instance.state = 'inactive'
+    const originalMR = globalThis.MediaRecorder
+    globalThis.MediaRecorder = MockMR
+
+    useFrameExtractorStore.getState().addSegment({ start: 0, end: 1 })
+
+    const { result } = renderHook(() => useClipRecorder(ref, 'video'))
+    await act(async () => {
+      result.current.startRecording(5, true, null, 'mp4')
+    })
+    await act(async () => {
+      instance.onstart?.()
+      video.dispatchEvent(new Event('playing'))
+    })
+
+    // Encerra com dados reais (> 2 KB) e aguarda a conversão assíncrona
+    await act(async () => {
+      instance.ondataavailable?.({ data: new Blob([new Uint8Array(3000)]) } as BlobEvent)
+      await instance.onstop?.()
+    })
+
+    expect(convertToMp4Mock).toHaveBeenCalled()
+    expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'video-trecho.mp4')
+    expect(useFrameExtractorStore.getState().recordingState).toBe('idle')
+
+    globalThis.MediaRecorder = originalMR
+  })
+
+  it('não baixa arquivo quando o encoder não produziu dados (guarda de vazio)', async () => {
+    const { downloadBlob } = await import('../../../shared/utils/download')
+    vi.mocked(downloadBlob).mockClear()
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const { ref, video } = makeVideoRef()
+    const { MockMR, instance } = mockMediaRecorder()
+    instance.state = 'inactive'
+    const originalMR = globalThis.MediaRecorder
+    globalThis.MediaRecorder = MockMR
+
+    useFrameExtractorStore.getState().addSegment({ start: 0, end: 1 })
+
+    const { result } = renderHook(() => useClipRecorder(ref))
+    await act(async () => {
+      result.current.startRecording(5)
+    })
+    await act(async () => {
+      instance.onstart?.()
+      video.dispatchEvent(new Event('playing'))
+    })
+
+    // Para sem nenhum chunk — blob ~vazio não pode virar download
+    await act(async () => {
+      await instance.onstop?.()
+    })
+
+    expect(downloadBlob).not.toHaveBeenCalled()
+    expect(alertSpy).toHaveBeenCalled()
+    expect(useFrameExtractorStore.getState().recordingState).toBe('idle')
+
+    alertSpy.mockRestore()
     globalThis.MediaRecorder = originalMR
   })
 

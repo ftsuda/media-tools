@@ -21,6 +21,16 @@ export interface CropSelection {
   height: number
 }
 
+// CropLab — Storyboard (galeria de recortes para compor um único arquivo)
+export interface StoryboardItem {
+  id: string
+  blob: Blob
+  name: string
+  width: number
+  height: number
+  createdAt: number
+}
+
 // TextArt — Animações de overlay
 export type EnterAnimationType = 'fadeIn' | 'typewriter'
 export type LoopAnimationType = 'blink'
@@ -97,7 +107,7 @@ export interface Segment {
   end: number
 }
 
-export type RecordingState = 'idle' | 'recording' | 'stopping'
+export type RecordingState = 'idle' | 'recording' | 'stopping' | 'converting'
 
 // Omit distribuído sobre union — necessário porque Omit<A|B, K> não distribui por padrão
 export type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
