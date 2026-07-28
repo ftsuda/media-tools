@@ -32,15 +32,18 @@ export function WorkspacePanels({
 
       <div className="flex-grow-1" style={{ minHeight: 0 }}>
         <div className="row g-2 h-100">
+          {/* 9/3, e não 8/4: o centro é onde o vídeo, o canvas e a grade de
+              quadros aparecem; o painel lateral é uma coluna de controles, que
+              cabe em menos espaço sem quebrar */}
           <div
-            className="col-12 col-xl-8 d-flex flex-column"
+            className="col-12 col-xl-9 d-flex flex-column"
             style={{ minHeight: 0, overflow: 'hidden' }}
           >
             {center}
           </div>
 
           <aside
-            className="col-12 col-xl-4 d-flex flex-column gap-3 overflow-auto"
+            className="col-12 col-xl-3 d-flex flex-column gap-3 overflow-auto"
             style={{ minHeight: 0 }}
             aria-label={sideLabel}
           >

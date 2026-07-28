@@ -189,8 +189,9 @@ describe('FrameExtractorPage', () => {
     expect(navigateMock).toHaveBeenCalledWith('/textart')
   })
 
-  // Trechos de vídeo — toggle abre a seção de segmentos/gravação
-  it('botão Trechos abre a seção de trechos do vídeo', async () => {
+  // Trechos e exportação ficam sempre visíveis, abaixo do player: o painel
+  // desceu do lado direito e o botão que o escondia deixou de existir.
+  it('trechos e exportação aparecem sem precisar abrir nada', async () => {
     render(<FrameExtractorPage />)
     const input = document.querySelector('input[type="file"]') as HTMLInputElement
 
@@ -198,14 +199,8 @@ describe('FrameExtractorPage', () => {
       fireEvent.change(input, { target: { files: [makeVideoFile()] } })
     })
 
-    const toggle = screen.getByRole('button', { name: /trechos do vídeo/i })
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-
-    await act(async () => {
-      fireEvent.click(toggle)
-    })
-
-    expect(screen.getByRole('button', { name: /salvar trecho/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /trechos do vídeo/i })).toBeNull()
+    expect(screen.getByRole('button', { name: /exportar trecho$/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /adicionar segmento/i })).toBeInTheDocument()
   })
 

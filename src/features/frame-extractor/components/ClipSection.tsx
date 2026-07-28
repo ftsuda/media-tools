@@ -1,70 +1,46 @@
-import { useState, useEffect } from 'react'
-import type { RefObject } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { SeekBarWithSegments } from '../../../shared/components/SeekBarWithSegments'
-import { SegmentEditor } from '../../../shared/components/SegmentEditor'
+import { ExportProgress } from '../../../shared/components/ExportProgress'
+import { useVideoPlayerContext } from '../../../shared/player/VideoPlayerProvider'
 import { useMediaStore } from '../../../shared/stores/mediaStore'
 import { sendSegmentsToTextArt } from '../../../shared/utils/sendMediaToTool'
 import { useFrameExtractorStore } from '../store/frameExtractorStore'
-import { useClipRecorder, type ClipOutputFormat } from '../hooks/useClipRecorder'
+import { useClipExport, useExportSupport, type ClipFormat } from '../../../shared/export'
 import { useGifExport } from '../hooks/useGifExport'
-import { recommendedBitrate } from '../utils/recommendedBitrate'
-import type { Segment } from '../../../types'
+import { recommendedBitrate } from '../../../shared/utils/recommendedBitrate'
 
 interface ClipSectionProps {
-  videoRef: RefObject<HTMLVideoElement | null>
-  /** URL da mídia atual — religa os listeners quando o vídeo troca. */
-  mediaUrl: string
   /** Nome-base do arquivo salvo (sem extensão). */
   baseName?: string
 }
 
 /**
- * Seção "Trechos do vídeo" do Frame Extractor: marcar segmentos,
- * visualizá-los na barra e gravar/baixar o trecho reproduzido.
+ * Exportação dos trechos do Frame Extractor.
+ *
+ * T141 — a barra de busca, a marcação e a lista de trechos saíram daqui para o
+ * `VideoWorkbench`, junto com o efeito que rastreava `currentTime`/`duration`
+ * por listeners próprios. Sobrou o que é de fato exclusivo desta ferramenta:
+ * as opções de saída, o GIF e a passagem para o TextArt.
  */
-export function ClipSection({ videoRef, mediaUrl, baseName }: ClipSectionProps) {
+export function ClipSection({ baseName }: ClipSectionProps) {
   const segments = useFrameExtractorStore((s) => s.segments)
-  const addSegment = useFrameExtractorStore((s) => s.addSegment)
-  const removeSegment = useFrameExtractorStore((s) => s.removeSegment)
-  const recordingState = useFrameExtractorStore((s) => s.recordingState)
+  const file = useMediaStore((s) => s.file)
+  const { videoRef } = useVideoPlayerContext()
 
   const [bitrate, setBitrate] = useState(5)
   const [noAudio, setNoAudio] = useState(false)
   const [outputHeight, setOutputHeight] = useState<number | null>(null)
-  const [outputFormat, setOutputFormat] = useState<ClipOutputFormat>('auto')
-  const [currentTime, setCurrentTime] = useState(0)
-  const [duration, setDuration] = useState(0)
+  const [outputFormat, setOutputFormat] = useState<ClipFormat>('mp4')
 
   const navigate = useNavigate()
-  const { startRecording, stopRecording } = useClipRecorder(videoRef, baseName)
+  const { start, cancel, isExporting, progress, error, clearError } = useClipExport({ baseName })
   const { exportGif, isExportingGif, gifProgress } = useGifExport(videoRef, baseName)
+  // T146 — a recusa é descoberta ao carregar o arquivo, não no meio da
+  // exportação (DT-021). O GIF não passa por WebCodecs: ele desenha o
+  // `<video>` no canvas, e por isso continua disponível mesmo aqui
+  const support = useExportSupport(file)
 
-  const isRecording = recordingState === 'recording'
-  const isStopping = recordingState === 'stopping'
-  const isConverting = recordingState === 'converting'
-  const isBusy = isRecording || isStopping || isConverting || isExportingGif
-
-  useEffect(() => {
-    const video = videoRef.current
-    if (!video) return
-    const onTimeUpdate = () => setCurrentTime(video.currentTime)
-    const onDurationChange = () => setDuration(video.duration || 0)
-
-    // Sincroniza imediatamente: a seção pode ser aberta com o vídeo já
-    // em andamento/pausado, e timeupdate só dispara durante a reprodução.
-    onTimeUpdate()
-    onDurationChange()
-
-    video.addEventListener('timeupdate', onTimeUpdate)
-    video.addEventListener('seeked', onTimeUpdate)
-    video.addEventListener('durationchange', onDurationChange)
-    return () => {
-      video.removeEventListener('timeupdate', onTimeUpdate)
-      video.removeEventListener('seeked', onTimeUpdate)
-      video.removeEventListener('durationchange', onDurationChange)
-    }
-  }, [videoRef, mediaUrl])
+  const isBusy = isExporting || isExportingGif
 
   function handleOutputHeightChange(value: string) {
     const height = value === 'original' ? null : parseInt(value, 10)
@@ -75,42 +51,31 @@ export function ClipSection({ videoRef, mediaUrl, baseName }: ClipSectionProps) 
     setBitrate(recommendedBitrate(effectiveHeight))
   }
 
-  function handleAdd(segment: Segment): string | null {
-    if (segment.end <= segment.start) {
-      return 'O tempo de fim deve ser maior que o de início.'
-    }
-    addSegment(segment)
-    return null
+  async function handleExport() {
+    if (!file) return
+    clearError()
+    await start({
+      file,
+      segments,
+      format: outputFormat,
+      outputHeight,
+      videoBitrate: bitrate * 1_000_000,
+      audio: !noAudio,
+    })
   }
 
   async function handleSendSegments() {
-    const file = useMediaStore.getState().file
-    if (!file || segments.length === 0) return
-    await sendSegmentsToTextArt(file, segments)
+    const current = useMediaStore.getState().file
+    if (!current || segments.length === 0) return
+    await sendSegmentsToTextArt(current, segments)
     navigate('/textart')
   }
 
   return (
-    <div className="border rounded p-2 d-flex flex-column gap-2">
-      <p className="small text-secondary mb-0">Trechos do vídeo</p>
+    <div className="d-flex flex-column gap-2">
+      <p className="small text-secondary mb-0">Exportar trechos</p>
 
-      <SeekBarWithSegments
-        duration={duration}
-        currentTime={currentTime}
-        segments={segments}
-        onSeek={(t) => {
-          if (videoRef.current) videoRef.current.currentTime = t
-        }}
-      />
-
-      <SegmentEditor
-        currentTime={currentTime}
-        segments={segments}
-        onAdd={handleAdd}
-        onRemove={removeSegment}
-      />
-
-      <div className="d-flex align-items-center gap-3 flex-wrap border-top pt-2">
+      <div className="d-flex align-items-center gap-3 flex-wrap">
         <label className="d-flex align-items-center gap-2 small">
           Bitrate: {bitrate} Mbps
           <input
@@ -121,7 +86,7 @@ export function ClipSection({ videoRef, mediaUrl, baseName }: ClipSectionProps) 
             max={25}
             step={1}
             value={bitrate}
-            disabled={isRecording || isStopping}
+            disabled={isBusy}
             aria-label="Bitrate de gravação do trecho"
             onChange={(e) => setBitrate(parseInt(e.target.value, 10))}
           />
@@ -132,7 +97,7 @@ export function ClipSection({ videoRef, mediaUrl, baseName }: ClipSectionProps) 
             type="checkbox"
             className="form-check-input"
             checked={noAudio}
-            disabled={isRecording || isStopping}
+            disabled={isBusy}
             aria-label="Salvar trecho sem áudio"
             onChange={(e) => setNoAudio(e.target.checked)}
           />
@@ -165,36 +130,40 @@ export function ClipSection({ videoRef, mediaUrl, baseName }: ClipSectionProps) 
             value={outputFormat}
             disabled={isBusy}
             aria-label="Formato de saída do trecho"
-            title="MP4 converte após a gravação (vídeo sem perda; áudio re-encodado para AAC)"
-            onChange={(e) => setOutputFormat(e.target.value as ClipOutputFormat)}
+            title="O contêiner é escrito direto pelo codificador — não há conversão depois"
+            onChange={(e) => setOutputFormat(e.target.value as ClipFormat)}
           >
-            <option value="auto">MKV (rápido)</option>
-            <option value="mp4">MP4 (compatível)</option>
+            <option value="mp4">MP4 (H.264)</option>
+            <option value="webm">WebM (VP9)</option>
           </select>
         </label>
 
-        {!isRecording && !isStopping ? (
+        {!isExporting ? (
           <button
             type="button"
             className="btn btn-sm btn-danger"
-            onClick={() => startRecording(bitrate, noAudio, outputHeight, outputFormat)}
-            disabled={segments.length === 0 || isExportingGif || isConverting}
-            aria-label="Salvar trecho"
-            title={segments.length === 0 ? 'Marque ao menos um segmento' : 'Reproduz os segmentos e salva o vídeo'}
+            onClick={handleExport}
+            disabled={segments.length === 0 || !file || isExportingGif || !support.supported}
+            aria-label="Exportar trecho"
+            title={
+              support.reason ??
+              (segments.length === 0
+                ? 'Marque ao menos um segmento'
+                : 'Decodifica só os trechos marcados e escreve o arquivo')
+            }
           >
-            <i className="fa-solid fa-circle" aria-hidden="true" />
-            {' '}{isConverting ? 'Convertendo para MP4...' : 'Salvar trecho'}
+            <i className="fa-solid fa-file-export" aria-hidden="true" />
+            {' '}Exportar trecho
           </button>
         ) : (
           <button
             type="button"
             className="btn btn-sm btn-secondary"
-            onClick={stopRecording}
-            disabled={isStopping}
-            aria-label="Parar gravação do trecho"
+            onClick={cancel}
+            aria-label="Cancelar exportação do trecho"
           >
-            <i className="fa-solid fa-square" aria-hidden="true" />
-            {' '}{isStopping ? 'Parando...' : 'Parar'}
+            <i className="fa-solid fa-xmark" aria-hidden="true" />
+            {' '}Cancelar
           </button>
         )}
 
@@ -218,12 +187,24 @@ export function ClipSection({ videoRef, mediaUrl, baseName }: ClipSectionProps) 
           aria-label="Enviar trechos para o TextArt"
           title={segments.length === 0
             ? 'Marque ao menos um segmento'
-            : 'Abre o mesmo vídeo no TextArt com estes trechos pré-marcados para gravação'}
+            : 'Abre o mesmo vídeo no TextArt com estes trechos pré-marcados'}
         >
           <i className="fa-solid fa-font" aria-hidden="true" />
           {' '}Usar no TextArt
         </button>
       </div>
+
+      {support.reason && (
+        <p className="small text-warning mb-0" role="status">
+          <i className="fa-solid fa-triangle-exclamation me-1" aria-hidden="true" />
+          {support.reason}
+          {support.supported
+            ? ' Ainda assim dá para tentar exportar.'
+            : ' O GIF continua disponível.'}
+        </p>
+      )}
+
+      <ExportProgress active={isExporting} progress={progress} error={error} />
     </div>
   )
 }

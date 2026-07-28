@@ -6,3 +6,7 @@ playwright-report/
 test-results/
 .playwright/
 blob-report/
+
+# Fixtures 1080p da medição de desempenho (T148): ~15 MB, geradas sob demanda
+# pela própria spec e reaproveitadas de um run para o outro
+e2e/fixtures/perf-*.webm

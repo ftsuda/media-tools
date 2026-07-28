@@ -21,7 +21,6 @@ beforeEach(() => {
     overlays: [{ ...BASE }],
     selectedOverlayId: 'img1',
     segments: [],
-    recordingState: 'idle',
   })
 })
 

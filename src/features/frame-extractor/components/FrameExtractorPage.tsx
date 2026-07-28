@@ -1,9 +1,11 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FileDropZone } from '../../../shared/components/FileDropZone'
 import { EmptyDropZone } from '../../../shared/components/EmptyDropZone'
 import { WorkspacePanels } from '../../../shared/components/WorkspacePanels'
-import { VideoPlayer } from '../../../shared/components/VideoPlayer'
+import { VideoPlayerProvider } from '../../../shared/player/VideoPlayerProvider'
+import { VideoWorkbench } from '../../../shared/player/VideoWorkbench'
+import { useVideoController } from '../../../shared/player/useVideoController'
 import { ZoomControls } from '../../../shared/components/ZoomControls'
 import { ResolutionPicker, type ResolutionPreset } from '../../../shared/components/ResolutionPicker'
 import { useMediaLoader } from '../../../shared/hooks/useMediaLoader'
@@ -28,12 +30,14 @@ export function FrameExtractorPage() {
     return sourceTool === 'frames' ? f : null
   })
   const navigate = useNavigate()
-  const videoRef = useRef<HTMLVideoElement>(null)
   const [resolution, setResolution] = useState<ResolutionPreset>('original')
-  const [showClip, setShowClip] = useState(false)
   const { zoom, zoomIn, zoomOut, resetZoom, min: zoomMin, max: zoomMax } = useZoom()
 
   const info = useMediaLoader(file)
+  // T141 — um dono só do elemento de vídeo (DT-018). Captura, extração
+  // automática e exportação passam a ler daqui em vez de anexar listeners.
+  const controller = useVideoController({ url: info?.url ?? null })
+  const videoRef = controller.videoRef
   const setMedia = useMediaStore((s) => s.setMedia)
   const setSourceTool = useMediaStore((s) => s.setSourceTool)
   const clearMedia = useMediaStore((s) => s.clear)
@@ -118,14 +122,22 @@ export function FrameExtractorPage() {
   }
 
   return (
+    <VideoPlayerProvider controller={controller}>
     <WorkspacePanels
       sideLabel="Controles do Frame Extractor"
       center={
         <>
           {info ? (
-            /* Video player — constrained height so the grid keeps room below */
+            /* Player, barra única, editor de trechos e exportação. O painel de
+               exportação desceu do lado direito para cá, logo abaixo dos
+               trechos que ele exporta; o vídeo cedeu altura para os dois
+               caberem sem espremer a grade de quadros. */
             <div className="flex-shrink-0">
-              <VideoPlayer url={info.url} videoRef={videoRef} videoMaxHeight="45vh" />
+              <VideoWorkbench
+                segmentsStore={useFrameExtractorStore}
+                videoMaxHeight="35vh"
+                footer={<ClipSection baseName={(file?.name ?? 'video').replace(/\.[^.]+$/, '')} />}
+              />
             </div>
           ) : (
             /* No video loaded, but captured frames remain available below */
@@ -177,17 +189,6 @@ export function FrameExtractorPage() {
                   Trocar vídeo
                 </button>
 
-                <button
-                  type="button"
-                  className={`btn btn-sm ${showClip ? 'btn-warning' : 'btn-outline-secondary'}`}
-                  onClick={() => setShowClip((v) => !v)}
-                  aria-label="Trechos do vídeo"
-                  aria-expanded={showClip}
-                  title="Marcar e salvar trechos do vídeo"
-                >
-                  <i className="fa-solid fa-scissors" aria-hidden="true" />
-                  {' '}Trechos
-                </button>
               </div>
             </div>
           )}
@@ -197,15 +198,6 @@ export function FrameExtractorPage() {
               <p className="small text-secondary mb-2">Extração automática</p>
               <ExtractionControls videoRef={videoRef} />
             </div>
-          )}
-
-          {/* Clip section — mark and save video segments */}
-          {info && showClip && (
-            <ClipSection
-              videoRef={videoRef}
-              mediaUrl={info.url}
-              baseName={(file?.name ?? 'video').replace(/\.[^.]+$/, '')}
-            />
           )}
 
           <div>
@@ -278,5 +270,6 @@ export function FrameExtractorPage() {
         </>
       }
     />
+    </VideoPlayerProvider>
   )
 }

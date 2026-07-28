@@ -66,13 +66,11 @@ describe('frameExtractorStore — seleção e remoção', () => {
   })
 })
 
-describe('frameExtractorStore — segmentos e gravação (trechos de vídeo)', () => {
-  beforeEach(() =>
-    useFrameExtractorStore.setState({ segments: [], recordingState: 'idle' }))
+describe('frameExtractorStore — segmentos (trechos de vídeo)', () => {
+  beforeEach(() => useFrameExtractorStore.setState({ segments: [] }))
 
-  it('segments inicial é array vazio e recordingState é idle', () => {
+  it('segments inicial é array vazio', () => {
     expect(useFrameExtractorStore.getState().segments).toHaveLength(0)
-    expect(useFrameExtractorStore.getState().recordingState).toBe('idle')
   })
 
   it('addSegment adiciona segmento', () => {
@@ -87,17 +85,10 @@ describe('frameExtractorStore — segmentos e gravação (trechos de vídeo)', (
     expect(useFrameExtractorStore.getState().segments).toEqual([{ start: 7, end: 9 }])
   })
 
-  it('clearSegments esvazia segmentos e volta recordingState para idle', () => {
+  it('clearSegments esvazia os segmentos', () => {
     useFrameExtractorStore.getState().addSegment({ start: 1, end: 5 })
-    useFrameExtractorStore.getState().setRecordingState('recording')
     useFrameExtractorStore.getState().clearSegments()
     expect(useFrameExtractorStore.getState().segments).toHaveLength(0)
-    expect(useFrameExtractorStore.getState().recordingState).toBe('idle')
-  })
-
-  it('setRecordingState altera o estado', () => {
-    useFrameExtractorStore.getState().setRecordingState('recording')
-    expect(useFrameExtractorStore.getState().recordingState).toBe('recording')
   })
 })
 

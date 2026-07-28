@@ -1,5 +1,5 @@
 // T092 — TextArt: upload imagem → adicionar texto (canvas) → exportar frame PNG
-// T093 — TextArt: upload vídeo → iniciar gravação → parar → download
+// T093 — TextArt: upload vídeo → exportar → download
 
 import { test, expect } from '@playwright/test'
 import path from 'path'
@@ -26,34 +26,26 @@ test('T092 — upload imagem → salvar frame → download PNG', async ({ page }
   expect(download.suggestedFilename()).toMatch(/\.png$/i)
 })
 
-// T093
-test('T093 — upload vídeo → gravar → parar → download vídeo', async ({ page }) => {
+// T093 — sem trecho marcado, a exportação abrange a mídia inteira; não há mais
+// "parar", porque a exportação não acompanha o tempo real do vídeo.
+test('T093 — upload vídeo → exportar → download vídeo', async ({ page }) => {
   await page.goto('/textart')
   const fileInput = page.locator('input[type="file"]')
   await fileInput.setInputFiles(VIDEO)
 
-  // Canvas and recording controls must appear
   await expect(page.locator('canvas')).toBeVisible({ timeout: 15_000 })
-  const startBtn = page.getByRole('button', { name: /iniciar gravação/i })
-  await expect(startBtn).toBeVisible({ timeout: 5_000 })
+  const exportBtn = page.getByRole('button', { name: /exportar vídeo/i })
+  await expect(exportBtn).toBeVisible({ timeout: 5_000 })
 
   // Check "Sem áudio" to avoid audio-track dependency
   const noAudioCheckbox = page.getByRole('checkbox', { name: /sem áudio/i })
   await noAudioCheckbox.check()
 
-  // Start recording → button switches to "Parar"
-  await startBtn.click()
-  const stopBtn = page.getByRole('button', { name: /parar gravação/i })
-  await expect(stopBtn).toBeVisible({ timeout: 5_000 })
-
-  // Let recorder run for 600 ms, then stop
-  await page.waitForTimeout(600)
-
-  const downloadPromise = page.waitForEvent('download')
-  await stopBtn.click()
+  const downloadPromise = page.waitForEvent('download', { timeout: 30_000 })
+  await exportBtn.click()
   const download = await downloadPromise
 
-  expect(download.suggestedFilename()).toMatch(/\.(webm|mp4|mkv)$/i)
+  expect(download.suggestedFilename()).toMatch(/\.(webm|mp4)$/i)
 
   // A gravação do canvas precisa conter o vídeo de verdade (não vazio/preto)
   const info = await analyzeRecording(page, download)

@@ -4,10 +4,10 @@ import type { EmojiOverlay } from '../../../types'
 
 interface EmojiOverlayFormProps {
   overlay: EmojiOverlay
-  videoCurrentTime?: number
+  getCurrentTime?: () => number
 }
 
-export function EmojiOverlayForm({ overlay, videoCurrentTime }: EmojiOverlayFormProps) {
+export function EmojiOverlayForm({ overlay, getCurrentTime }: EmojiOverlayFormProps) {
   const updateOverlay = useTextArtStore((s) => s.updateOverlay)
 
   return (
@@ -30,7 +30,7 @@ export function EmojiOverlayForm({ overlay, videoCurrentTime }: EmojiOverlayForm
           }
         />
       </div>
-      <BaseOverlayControls overlay={overlay} videoCurrentTime={videoCurrentTime} />
+      <BaseOverlayControls overlay={overlay} getCurrentTime={getCurrentTime} />
     </div>
   )
 }

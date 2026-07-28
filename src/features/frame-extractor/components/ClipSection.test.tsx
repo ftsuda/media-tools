@@ -1,8 +1,8 @@
 import { render, screen, fireEvent, act } from '@testing-library/react'
-import { createRef } from 'react'
 import { ClipSection } from './ClipSection'
 import { useFrameExtractorStore } from '../store/frameExtractorStore'
 import { useMediaStore } from '../../../shared/stores/mediaStore'
+import { makeController, withPlayer } from '../../../shared/player/testHarness'
 
 const navigateMock = vi.hoisted(() => vi.fn())
 vi.mock('react-router-dom', () => ({
@@ -14,15 +14,30 @@ vi.mock('../../../shared/utils/sendMediaToTool', () => ({
   sendSegmentsToTextArt: sendSegmentsMock,
 }))
 
-// Trechos de vídeo no Frame Extractor — seção com editor de segmentos e gravação
+// Exportação de trechos no Frame Extractor (T127). O hook de exportação é
+// substituído por um duplo: o núcleo tem testes próprios e o jsdom não tem
+// WebCodecs.
+//
+// T141 — a marcação de trechos e a barra de busca saíram desta seção para o
+// VideoWorkbench, e são cobertas lá.
 
-const startRecordingMock = vi.hoisted(() => vi.fn())
-const stopRecordingMock = vi.hoisted(() => vi.fn())
-vi.mock('../hooks/useClipRecorder', () => ({
-  useClipRecorder: () => ({
-    startRecording: startRecordingMock,
-    stopRecording: stopRecordingMock,
-  }),
+const exportState = vi.hoisted(() => ({
+  start: vi.fn(async () => null),
+  cancel: vi.fn(),
+  clearError: vi.fn(),
+  isExporting: false,
+  progress: 0,
+  error: null as string | null,
+}))
+const supportState = vi.hoisted(() => ({
+  supported: true,
+  checking: false,
+  reason: null as string | null,
+  info: null,
+}))
+vi.mock('../../../shared/export', () => ({
+  useClipExport: () => exportState,
+  useExportSupport: () => supportState,
 }))
 
 const exportGifMock = vi.hoisted(() => vi.fn())
@@ -34,74 +49,112 @@ vi.mock('../hooks/useGifExport', () => ({
   }),
 }))
 
-function renderSection() {
-  const videoRef = createRef<HTMLVideoElement>()
-  return render(<ClipSection videoRef={videoRef} mediaUrl="blob:mock" baseName="video" />)
+function renderSection(videoHeight?: number) {
+  const controller = makeController()
+  if (videoHeight !== undefined) {
+    const video = document.createElement('video')
+    Object.defineProperty(video, 'videoHeight', { value: videoHeight, configurable: true })
+    controller.videoRef.current = video
+  }
+  return render(withPlayer(controller, <ClipSection baseName="video" />))
 }
 
-function renderSectionWithVideo(currentTime: number, duration = 60) {
-  const video = document.createElement('video')
-  Object.defineProperty(video, 'duration', { value: duration, configurable: true })
-  video.currentTime = currentTime
-  const videoRef = { current: video }
-  const utils = render(<ClipSection videoRef={videoRef} mediaUrl="blob:mock" baseName="video" />)
-  return { ...utils, video }
+/** O botão de exportar exige um arquivo carregado. */
+function loadFile() {
+  const file = new File(['v'], 'video.mp4', { type: 'video/mp4' })
+  useMediaStore.setState({ file, sourceTool: 'frames' })
+  return file
 }
 
 beforeEach(() => {
-  useFrameExtractorStore.setState({ segments: [], recordingState: 'idle' })
+  useFrameExtractorStore.setState({ segments: [] })
   useMediaStore.setState({ file: null, url: '', mediaType: null, dimensions: null, duration: null, sourceTool: null })
-  startRecordingMock.mockClear()
-  stopRecordingMock.mockClear()
+  exportState.start.mockClear()
+  exportState.cancel.mockClear()
+  exportState.clearError.mockClear()
+  exportState.isExporting = false
+  exportState.progress = 0
+  exportState.error = null
   exportGifMock.mockClear()
   navigateMock.mockClear()
   sendSegmentsMock.mockClear()
+  supportState.supported = true
+  supportState.checking = false
+  supportState.reason = null
 })
 
 describe('ClipSection', () => {
-  it('renderiza editor de segmentos e barra com segmentos', () => {
+  it('botão exportar trecho fica desabilitado sem segmentos', () => {
+    loadFile()
     renderSection()
-    expect(screen.getByText(/trechos do vídeo/i)).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: /tempo de início do segmento/i })).toBeInTheDocument()
-    expect(screen.getByRole('slider', { name: /posição do vídeo/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /exportar trecho$/i })).toBeDisabled()
   })
 
-  it('botão salvar trecho fica desabilitado sem segmentos', () => {
+  it('botão exportar trecho fica desabilitado sem arquivo carregado', () => {
+    useFrameExtractorStore.setState({ segments: [{ start: 1, end: 5 }] })
     renderSection()
-    expect(screen.getByRole('button', { name: /salvar trecho/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /exportar trecho$/i })).toBeDisabled()
   })
 
-  it('adicionar segmento pelo editor grava no frameExtractorStore', () => {
+  it('não traz mais barra de busca nem editor — isso é do workbench (T141)', () => {
     renderSection()
-    const startInput = screen.getByRole('textbox', { name: /tempo de início do segmento/i })
-    const endInput = screen.getByRole('textbox', { name: /tempo de fim do segmento/i })
-    fireEvent.change(startInput, { target: { value: '1' } })
-    fireEvent.blur(startInput)
-    fireEvent.change(endInput, { target: { value: '5' } })
-    fireEvent.blur(endInput)
-    fireEvent.click(screen.getByRole('button', { name: /adicionar segmento/i }))
-
-    expect(useFrameExtractorStore.getState().segments).toEqual([{ start: 1, end: 5 }])
+    expect(screen.queryByRole('slider', { name: /posição do vídeo/i })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /tempo de início do segmento/i })).toBeNull()
   })
 
-  it('segmento inválido exibe erro e não grava', () => {
-    renderSection()
-    fireEvent.click(screen.getByRole('button', { name: /adicionar segmento/i }))
-
-    expect(screen.getByText(/fim deve ser maior/i)).toBeInTheDocument()
-    expect(useFrameExtractorStore.getState().segments).toHaveLength(0)
-  })
-
-  it('salvar trecho chama startRecording com bitrate, áudio e saída original', () => {
+  it('exportar chama o núcleo com arquivo, trechos, bitrate, áudio e formato', async () => {
+    const file = loadFile()
     useFrameExtractorStore.setState({ segments: [{ start: 1, end: 5 }] })
     renderSection()
 
-    fireEvent.click(screen.getByRole('button', { name: /salvar trecho/i }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /exportar trecho$/i }))
+    })
 
-    expect(startRecordingMock).toHaveBeenCalledWith(5, false, null, 'auto')
+    expect(exportState.start).toHaveBeenCalledWith({
+      file,
+      segments: [{ start: 1, end: 5 }],
+      format: 'mp4',
+      outputHeight: null,
+      videoBitrate: 5_000_000,
+      audio: true,
+    })
   })
 
-  it('selecionar resolução de saída passa a altura e ajusta o bitrate recomendado', () => {
+  it('"Sem áudio" chega ao núcleo como audio: false', async () => {
+    loadFile()
+    useFrameExtractorStore.setState({ segments: [{ start: 1, end: 5 }] })
+    renderSection()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /salvar trecho sem áudio/i }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /exportar trecho$/i }))
+    })
+
+    expect(exportState.start).toHaveBeenCalledWith(expect.objectContaining({ audio: false }))
+  })
+
+  // T131 — MP4/WebM escritos direto pelo Output; sem "MKV (rápido)"
+  it('formato de saída oferece MP4 e WebM e chega ao núcleo', async () => {
+    loadFile()
+    useFrameExtractorStore.setState({ segments: [{ start: 1, end: 5 }] })
+    renderSection()
+
+    const select = screen.getByRole('combobox', { name: /formato de saída do trecho/i })
+    expect(screen.getByRole('option', { name: /mp4/i })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /webm/i })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /mkv/i })).toBeNull()
+
+    fireEvent.change(select, { target: { value: 'webm' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /exportar trecho$/i }))
+    })
+
+    expect(exportState.start).toHaveBeenCalledWith(expect.objectContaining({ format: 'webm' }))
+  })
+
+  it('selecionar resolução de saída passa a altura e ajusta o bitrate recomendado', async () => {
+    loadFile()
     useFrameExtractorStore.setState({ segments: [{ start: 1, end: 5 }] })
     renderSection()
 
@@ -109,26 +162,31 @@ describe('ClipSection', () => {
       target: { value: '720' },
     })
 
-    // 720p → bitrate recomendado de 8 Mbps refletido no slider e na gravação
+    // 720p → bitrate recomendado de 8 Mbps refletido no slider e na exportação
     expect(screen.getByText(/bitrate: 8 mbps/i)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /salvar trecho/i }))
-    expect(startRecordingMock).toHaveBeenCalledWith(8, false, 720, 'auto')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /exportar trecho$/i }))
+    })
+    expect(exportState.start).toHaveBeenCalledWith(
+      expect.objectContaining({ outputHeight: 720, videoBitrate: 8_000_000 }),
+    )
   })
 
-  it('1080p recomenda 12 Mbps e voltar para Original restaura o padrão', () => {
+  it('1080p recomenda 12 Mbps e voltar para Original usa a altura do vídeo', () => {
     useFrameExtractorStore.setState({ segments: [{ start: 1, end: 5 }] })
-    renderSection()
+    renderSection(1080)
     const select = screen.getByRole('combobox', { name: /resolução de saída do trecho/i })
 
     fireEvent.change(select, { target: { value: '1080' } })
     expect(screen.getByText(/bitrate: 12 mbps/i)).toBeInTheDocument()
 
-    // Original: sem vídeo montado (altura desconhecida) → padrão de 5 Mbps
+    // "Original" volta a consultar o elemento — a altura vem do contexto
     fireEvent.change(select, { target: { value: 'original' } })
-    expect(screen.getByText(/bitrate: 5 mbps/i)).toBeInTheDocument()
+    expect(screen.getByText(/bitrate: 12 mbps/i)).toBeInTheDocument()
   })
 
-  it('ajuste manual do bitrate continua possível após a recomendação', () => {
+  it('ajuste manual do bitrate continua possível após a recomendação', async () => {
+    loadFile()
     useFrameExtractorStore.setState({ segments: [{ start: 1, end: 5 }] })
     renderSection()
 
@@ -139,21 +197,36 @@ describe('ClipSection', () => {
       target: { value: '15' },
     })
 
-    fireEvent.click(screen.getByRole('button', { name: /salvar trecho/i }))
-    expect(startRecordingMock).toHaveBeenCalledWith(15, false, 720, 'auto')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /exportar trecho$/i }))
+    })
+    expect(exportState.start).toHaveBeenCalledWith(
+      expect.objectContaining({ videoBitrate: 15_000_000 }),
+    )
   })
 
-  it('durante gravação exibe botão de parar', () => {
-    useFrameExtractorStore.setState({
-      segments: [{ start: 1, end: 5 }],
-      recordingState: 'recording',
-    })
+  // T127 — progresso real no lugar do par "Salvar trecho"/"Parar"
+  it('durante a exportação mostra progresso e botão de cancelar', () => {
+    exportState.isExporting = true
+    exportState.progress = 0.42
+    useFrameExtractorStore.setState({ segments: [{ start: 1, end: 5 }] })
     renderSection()
 
-    const stopBtn = screen.getByRole('button', { name: /parar gravação do trecho/i })
-    expect(stopBtn).toBeInTheDocument()
-    fireEvent.click(stopBtn)
-    expect(stopRecordingMock).toHaveBeenCalled()
+    expect(screen.getByRole('progressbar', { name: /progresso da exportação/i })).toHaveAttribute(
+      'aria-valuenow',
+      '42',
+    )
+    expect(screen.queryByRole('button', { name: /exportar trecho$/i })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /cancelar exportação do trecho/i }))
+    expect(exportState.cancel).toHaveBeenCalled()
+  })
+
+  it('falha da exportação aparece na página, sem alert', () => {
+    exportState.error = 'Este navegador não consegue codificar o trecho: sem H.264'
+    renderSection()
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/não consegue codificar/i)
   })
 
   it('exportar GIF fica desabilitado sem segmentos e chama exportGif com segmento', () => {
@@ -174,8 +247,7 @@ describe('ClipSection', () => {
   })
 
   it('Usar no TextArt envia o vídeo com os segmentos e navega', async () => {
-    const file = new File(['v'], 'video.mp4', { type: 'video/mp4' })
-    useMediaStore.setState({ file, sourceTool: 'frames' })
+    const file = loadFile()
     useFrameExtractorStore.setState({ segments: [{ start: 1, end: 5 }] })
     renderSection()
 
@@ -198,41 +270,44 @@ describe('ClipSection', () => {
     expect(sendSegmentsMock).not.toHaveBeenCalled()
     expect(navigateMock).not.toHaveBeenCalled()
   })
+})
 
-  // Regressão: abrir a seção com o vídeo já em andamento deve sincronizar o tempo
-  it('sincroniza a posição do vídeo imediatamente ao abrir a seção', () => {
-    renderSectionWithVideo(5)
-
-    const seekBar = screen.getByRole('slider', { name: /posição do vídeo/i }) as HTMLInputElement
-    expect(seekBar.value).toBe('5')
-  })
-
-  it('marcar início logo após abrir usa o tempo atual do vídeo, não zero', () => {
-    renderSectionWithVideo(7.5)
-
-    fireEvent.click(screen.getByRole('button', { name: /marcar início na posição atual/i }))
-
-    const startInput = screen.getByRole('textbox', { name: /tempo de início do segmento/i }) as HTMLInputElement
-    expect(startInput.value).toBe('00:07.500')
-  })
-
-  it('atualiza o tempo após seek com o vídeo pausado', () => {
-    const { video } = renderSectionWithVideo(2)
-
-    act(() => {
-      video.currentTime = 9
-      video.dispatchEvent(new Event('seeked'))
-    })
-
-    const seekBar = screen.getByRole('slider', { name: /posição do vídeo/i }) as HTMLInputElement
-    expect(seekBar.value).toBe('9')
-  })
-
-  it('remover segmento atualiza o store', () => {
+// T146 — a recusa deixa de acontecer no meio da exportação
+describe('ClipSection — fonte recusada pela guarda de suporte', () => {
+  function renderRefused(reason: string) {
+    supportState.supported = false
+    supportState.reason = reason
+    loadFile()
     useFrameExtractorStore.setState({ segments: [{ start: 1, end: 5 }] })
     renderSection()
+  }
 
-    fireEvent.click(screen.getByRole('button', { name: /remover segmento 1/i }))
-    expect(useFrameExtractorStore.getState().segments).toHaveLength(0)
+  it('desabilita o botão mesmo com trechos e arquivo prontos', () => {
+    renderRefused('Codec de vídeo não suportado: av1')
+    expect(screen.getByRole('button', { name: /exportar trecho$/i })).toBeDisabled()
+  })
+
+  it('mostra o motivo exato da recusa', () => {
+    renderRefused('Codec de vídeo não suportado: av1')
+    expect(screen.getByRole('status')).toHaveTextContent(/codec de vídeo não suportado: av1/i)
+  })
+
+  it('o motivo também vai para o title do botão', () => {
+    renderRefused('Não foi possível ler o arquivo de origem')
+    const button = screen.getByRole('button', { name: /exportar trecho$/i })
+    expect(button.getAttribute('title')).toContain('Não foi possível ler')
+  })
+
+  it('o GIF continua disponível — ele não passa por WebCodecs', () => {
+    renderRefused('Este navegador não tem WebCodecs')
+    expect(screen.getByRole('button', { name: /exportar trecho como gif/i })).toBeEnabled()
+  })
+
+  it('enquanto verifica, o botão continua liberado', () => {
+    supportState.checking = true
+    loadFile()
+    useFrameExtractorStore.setState({ segments: [{ start: 1, end: 5 }] })
+    renderSection()
+    expect(screen.getByRole('button', { name: /exportar trecho$/i })).toBeEnabled()
   })
 })

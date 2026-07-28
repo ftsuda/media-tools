@@ -13,10 +13,10 @@ const ALIGNMENTS = ['left', 'center', 'right'] as const
 
 interface TextOverlayFormProps {
   overlay: TextOverlay
-  videoCurrentTime?: number
+  getCurrentTime?: () => number
 }
 
-export function TextOverlayForm({ overlay, videoCurrentTime }: TextOverlayFormProps) {
+export function TextOverlayForm({ overlay, getCurrentTime }: TextOverlayFormProps) {
   const updateOverlay = useTextArtStore((s) => s.updateOverlay)
 
   function update(fields: Partial<TextOverlay>) {
@@ -118,7 +118,7 @@ export function TextOverlayForm({ overlay, videoCurrentTime }: TextOverlayFormPr
         </label>
       </div>
 
-      <BaseOverlayControls overlay={overlay} videoCurrentTime={videoCurrentTime} />
+      <BaseOverlayControls overlay={overlay} getCurrentTime={getCurrentTime} />
     </div>
   )
 }

@@ -1,99 +1,64 @@
 import { useState, useEffect } from 'react'
 import { formatTime, parseTime } from '../utils/formatTime'
-import { isEditableTarget } from '../utils/isEditableTarget'
+import type { SegmentsStoreHook } from '../player/segmentsSlice'
+import type { SegmentPlayback } from '../player/useSegmentPlayback'
 import type { Segment } from '../../types'
 
 interface SegmentEditorProps {
-  currentTime?: number
-  segments: Segment[]
-  /** Deve validar e inserir o segmento; retorna mensagem de erro ou null. */
-  onAdd: (segment: Segment) => string | null
-  onRemove: (index: number) => void
+  /** Store da ferramenta que contém a fatia de trechos (T139). */
+  segmentsStore: SegmentsStoreHook
+  /** Lido no clique — não re-renderiza o editor a cada quadro (DT-020). */
+  getCurrentTime: () => number
+  /** Limite superior dos trechos; ausente quando ainda não se conhece. */
+  duration?: number
+  /**
+   * Reprodução de um trecho. Ausente quando não há o que reproduzir — é o caso
+   * da imagem estática do TextArt, que tem linha de tempo mas não tem vídeo.
+   */
+  playback?: SegmentPlayback
 }
 
 /**
- * Editor de segmentos (trechos) de vídeo: campos início/fim com formato
- * MM:SS.mmm, botões para marcar a posição atual e lista dos segmentos.
- * Atalho de teclado M: marca o início na posição atual; com o início já
- * marcado, marca o fim e adiciona o segmento.
- * Presentacional — o estado vem via props (usado por TextArt e Frame Extractor).
+ * Editor de trechos: campos início/fim em MM:SS.mmm, botões para marcar a
+ * posição atual e a lista do que já foi marcado.
+ *
+ * T138/T139 — o rascunho e o listener de teclado saíram daqui. O estado mora na
+ * fatia do store, para que os atalhos `M`, `I` e `O` do registro central
+ * possam escrever nele; este componente virou a vista desse estado.
  */
-export function SegmentEditor({ currentTime = 0, segments, onAdd, onRemove }: SegmentEditorProps) {
-  const [startTime, setStartTime] = useState(0)
-  const [endTime, setEndTime] = useState(0)
-  const [startDraft, setStartDraft] = useState(formatTime(0))
-  const [endDraft, setEndDraft] = useState(formatTime(0))
-  const [error, setError] = useState<string | null>(null)
-  // Início marcado à espera do fim (fluxo do atalho M)
-  const [pendingStart, setPendingStart] = useState(false)
+export function SegmentEditor({
+  segmentsStore,
+  getCurrentTime,
+  duration,
+  playback,
+}: SegmentEditorProps) {
+  const segments = segmentsStore((s) => s.segments)
+  const draft = segmentsStore((s) => s.segmentDraft)
+  const error = segmentsStore((s) => s.segmentError)
+  const setSegmentDraft = segmentsStore((s) => s.setSegmentDraft)
+  const markSegmentStart = segmentsStore((s) => s.markSegmentStart)
+  const markSegmentEnd = segmentsStore((s) => s.markSegmentEnd)
+  const commitSegment = segmentsStore((s) => s.commitSegment)
+  const removeSegment = segmentsStore((s) => s.removeSegment)
 
-  function commitStart(draft: string) {
-    const v = parseTime(draft)
-    if (v !== null) {
-      setStartTime(v)
-      setStartDraft(formatTime(v))
-    } else {
-      setStartDraft(formatTime(startTime))
-    }
+  // Texto em edição. Segue o rascunho quando ele muda por fora — é o que
+  // acontece quando o usuário marca o início pelo atalho `M`.
+  const [startText, setStartText] = useState(() => formatTime(draft.start))
+  const [endText, setEndText] = useState(() => formatTime(draft.end))
+  useEffect(() => setStartText(formatTime(draft.start)), [draft.start])
+  useEffect(() => setEndText(formatTime(draft.end)), [draft.end])
+
+  function commitStart(text: string) {
+    const value = parseTime(text)
+    if (value !== null) setSegmentDraft({ start: value })
+    else setStartText(formatTime(draft.start))
   }
 
-  function commitEnd(draft: string) {
-    const v = parseTime(draft)
-    if (v !== null) {
-      setEndTime(v)
-      setEndDraft(formatTime(v))
-    } else {
-      setEndDraft(formatTime(endTime))
-    }
+  function commitEnd(text: string) {
+    const value = parseTime(text)
+    if (value !== null) setSegmentDraft({ end: value })
+    else setEndText(formatTime(draft.end))
   }
-
-  function handleMarkStart() {
-    setStartTime(currentTime)
-    setStartDraft(formatTime(currentTime))
-    setEndTime(currentTime)
-    setEndDraft(formatTime(currentTime))
-    setPendingStart(true)
-    setError(null)
-  }
-
-  function handleMarkEnd() {
-    setEndTime(currentTime)
-    setEndDraft(formatTime(currentTime))
-  }
-
-  function handleAdd() {
-    const err = onAdd({ start: startTime, end: endTime })
-    setError(err)
-    if (!err) setPendingStart(false)
-  }
-
-  function markEndAndAdd() {
-    setEndTime(currentTime)
-    setEndDraft(formatTime(currentTime))
-    const err = onAdd({ start: startTime, end: currentTime })
-    setError(err)
-    if (!err) setPendingStart(false)
-  }
-
-  // Atalho M: marca início → marca fim e adiciona
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key.toLowerCase() !== 'm') return
-      if (e.defaultPrevented) return
-      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
-      if (isEditableTarget(e.target)) return
-
-      e.preventDefault()
-      if (pendingStart) {
-        markEndAndAdd()
-      } else {
-        handleMarkStart()
-      }
-    }
-
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  })
 
   return (
     <div className="d-flex flex-column gap-2">
@@ -104,19 +69,21 @@ export function SegmentEditor({ currentTime = 0, segments, onAdd, onRemove }: Se
             type="text"
             className="form-control form-control-sm font-monospace"
             style={{ width: 100 }}
-            value={startDraft}
+            value={startText}
             aria-label="Tempo de início do segmento"
-            onChange={(e) => setStartDraft(e.target.value)}
+            onChange={(e) => setStartText(e.target.value)}
             onBlur={(e) => commitStart(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') commitStart((e.target as HTMLInputElement).value) }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitStart((e.target as HTMLInputElement).value)
+            }}
           />
         </label>
         <button
           type="button"
           className="btn btn-sm btn-outline-secondary"
-          onClick={handleMarkStart}
+          onClick={() => markSegmentStart(getCurrentTime())}
           aria-label="Marcar início na posição atual"
-          title="Marcar posição atual como início"
+          title="Marcar posição atual como início (atalho: I)"
         >
           <i className="fa-solid fa-caret-right" aria-hidden="true" />
         </button>
@@ -127,19 +94,21 @@ export function SegmentEditor({ currentTime = 0, segments, onAdd, onRemove }: Se
             type="text"
             className="form-control form-control-sm font-monospace"
             style={{ width: 100 }}
-            value={endDraft}
+            value={endText}
             aria-label="Tempo de fim do segmento"
-            onChange={(e) => setEndDraft(e.target.value)}
+            onChange={(e) => setEndText(e.target.value)}
             onBlur={(e) => commitEnd(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') commitEnd((e.target as HTMLInputElement).value) }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitEnd((e.target as HTMLInputElement).value)
+            }}
           />
         </label>
         <button
           type="button"
           className="btn btn-sm btn-outline-secondary"
-          onClick={handleMarkEnd}
+          onClick={() => markSegmentEnd(getCurrentTime())}
           aria-label="Marcar fim na posição atual"
-          title="Marcar posição atual como fim"
+          title="Marcar posição atual como fim (atalho: O)"
         >
           <i className="fa-solid fa-caret-left" aria-hidden="true" />
         </button>
@@ -147,7 +116,7 @@ export function SegmentEditor({ currentTime = 0, segments, onAdd, onRemove }: Se
         <button
           type="button"
           className="btn btn-sm btn-success"
-          onClick={handleAdd}
+          onClick={() => commitSegment(duration)}
           aria-label="Adicionar segmento"
         >
           + Segmento
@@ -156,32 +125,63 @@ export function SegmentEditor({ currentTime = 0, segments, onAdd, onRemove }: Se
 
       {error && <p className="text-danger small mb-0">{error}</p>}
 
-      {pendingStart ? (
+      {draft.pending ? (
         <p className="small text-warning mb-0" role="status">
-          Início marcado em {formatTime(startTime)} — pressione <kbd>M</kbd> para marcar o fim e
+          Início marcado em {formatTime(draft.start)} — pressione <kbd>M</kbd> para marcar o fim e
           adicionar o segmento.
         </p>
       ) : (
         <p className="small text-secondary mb-0">
-          Atalho: <kbd>M</kbd> marca o início na posição atual do vídeo.
+          Atalhos: <kbd>M</kbd> marca o início e depois fecha o trecho; <kbd>I</kbd> e{' '}
+          <kbd>O</kbd> marcam início e fim.
         </p>
       )}
 
       {segments.length > 0 && (
         <ul className="list-group list-group-flush">
-          {segments.map((seg: Segment, i: number) => (
-            <li key={i} className="list-group-item d-flex align-items-center gap-2 py-1 px-0">
-              <span className="small font-monospace">{formatTime(seg.start)} → {formatTime(seg.end)}</span>
-              <button
-                type="button"
-                className="btn btn-sm btn-link text-danger p-0 ms-auto"
-                aria-label={`Remover segmento ${i + 1}`}
-                onClick={() => onRemove(i)}
-              >
-                <i className="fa-solid fa-trash-can" aria-hidden="true" />
-              </button>
-            </li>
-          ))}
+          {segments.map((seg: Segment, i: number) => {
+            const isPlaying =
+              playback?.playing?.start === seg.start && playback?.playing?.end === seg.end
+            return (
+              <li key={i} className="list-group-item d-flex align-items-center gap-2 py-1 px-0">
+                <span className="small font-monospace">
+                  {formatTime(seg.start)} → {formatTime(seg.end)}
+                </span>
+                <span className="small text-secondary font-monospace">
+                  (Duração: {formatTime(seg.end - seg.start)})
+                </span>
+
+                <span className="d-flex align-items-center gap-2 ms-auto">
+                  {playback && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm py-0 px-2 ${isPlaying ? 'btn-warning' : 'btn-outline-primary'}`}
+                      aria-label={`${isPlaying ? 'Parar' : 'Reproduzir'} segmento ${i + 1}`}
+                      title={
+                        isPlaying
+                          ? 'Parar a reprodução do trecho'
+                          : 'Reproduz do início ao fim do trecho'
+                      }
+                      onClick={() => playback.toggle(seg)}
+                    >
+                      <i
+                        className={`fa-solid fa-${isPlaying ? 'stop' : 'play'}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-link text-danger p-0"
+                    aria-label={`Remover segmento ${i + 1}`}
+                    onClick={() => removeSegment(i)}
+                  >
+                    <i className="fa-solid fa-trash-can" aria-hidden="true" />
+                  </button>
+                </span>
+              </li>
+            )
+          })}
         </ul>
       )}
     </div>

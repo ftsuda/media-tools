@@ -171,12 +171,44 @@ test('T089 — extração automática (3 frames) → grid com 3 itens', async ({
   await expect(page.getByRole('list', { name: /frames capturados/i })).toBeVisible()
 })
 
-// T096 — Trechos de vídeo: marcar segmento → salvar trecho → download do clipe
-test('T096 — marcar trecho do vídeo → salvar → download do clipe', async ({ page }) => {
+// T151 — Pré-escuta do trecho marcado: o botão da própria linha toca do início
+// ao fim e para sozinho. É o único ponto em que a parada depende do relógio de
+// reprodução de verdade (rVFC); no jsdom ela é simulada.
+test('T151 — reproduzir o trecho marcado toca do início ao fim e para sozinho', async ({ page }) => {
   await uploadVideo(page)
 
-  // Abrir a seção de trechos
-  await page.getByRole('button', { name: /trechos do vídeo/i }).click()
+  // Trecho longo de propósito: a asserção de "tocando" precisa caber na janela
+  // de reprodução mesmo com quatro workers disputando a CPU
+  const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
+  await startInput.fill('0.2')
+  await startInput.press('Enter')
+  const endInput = page.getByRole('textbox', { name: /tempo de fim do segmento/i })
+  await endInput.fill('1.7')
+  await endInput.press('Enter')
+  await page.getByRole('button', { name: /adicionar segmento/i }).click()
+
+  await expect(page.getByText('(Duração: 00:01.500)')).toBeVisible()
+
+  await page.getByRole('button', { name: /reproduzir segmento 1/i }).click()
+  // Enquanto toca, o mesmo botão oferece parar
+  await expect(page.getByRole('button', { name: /parar segmento 1/i })).toBeVisible()
+
+  // Para sozinho no fim do trecho, sem chegar ao fim do vídeo (2 s)
+  await expect(page.getByRole('button', { name: /reproduzir segmento 1/i })).toBeVisible({
+    timeout: 15_000,
+  })
+  const state = await page.evaluate(() => {
+    const v = document.querySelector('video')!
+    return { paused: v.paused, time: v.currentTime }
+  })
+  expect(state.paused).toBe(true)
+  expect(state.time).toBeGreaterThanOrEqual(0.2)
+  expect(state.time).toBeLessThan(1.95)
+})
+
+// T096 — Trechos de vídeo: marcar segmento → exportar → download do clipe
+test('T096 — marcar trecho do vídeo → exportar → download do clipe', async ({ page }) => {
+  await uploadVideo(page)
 
   // Marcar segmento 0s → 1s (fixture tem 2s)
   const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
@@ -190,12 +222,12 @@ test('T096 — marcar trecho do vídeo → salvar → download do clipe', async 
   // Sem áudio para não depender de trilha de áudio no vídeo curto de teste
   await page.getByRole('checkbox', { name: /salvar trecho sem áudio/i }).check()
 
-  // Salvar trecho — reproduz o segmento, para sozinho e baixa o arquivo
+  // Exportar — decodifica o trecho marcado e baixa o arquivo
   const downloadPromise = page.waitForEvent('download', { timeout: 30_000 })
-  await page.getByRole('button', { name: /salvar trecho/i }).click()
+  await page.getByRole('button', { name: /^exportar trecho$/i }).click()
   const download = await downloadPromise
 
-  expect(download.suggestedFilename()).toMatch(/-trecho\.(webm|mp4|mkv)$/i)
+  expect(download.suggestedFilename()).toMatch(/-trecho\.(webm|mp4)$/i)
 
   // O arquivo precisa conter o trecho de verdade (duração ~1s, sem tela
   // preta, com o conteúdo variando) — não apenas o quadro inicial
@@ -203,12 +235,12 @@ test('T096 — marcar trecho do vídeo → salvar → download do clipe', async 
   assertRecordingPlaysContent(info)
 })
 
-// T101 — Regressão: salvar trecho com o vídeo JÁ EM REPRODUÇÃO além do fim
-// do segmento (cenário que gerava tela preta no início / só o quadro inicial)
-test('T101 — salvar trecho com o vídeo tocando fora do segmento', async ({ page }) => {
+// T101 — Regressão: exportar com o vídeo JÁ EM REPRODUÇÃO além do fim do
+// segmento. Na gravação em tempo real isso produzia tela preta no início ou só
+// o quadro inicial; com a exportação offline a reprodução não participa, e o
+// teste passa a garantir justamente essa independência.
+test('T101 — exportar trecho com o vídeo tocando fora do segmento', async ({ page }) => {
   await uploadVideo(page)
-
-  await page.getByRole('button', { name: /trechos do vídeo/i }).click()
 
   const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
   await startInput.fill('0')
@@ -232,7 +264,7 @@ test('T101 — salvar trecho com o vídeo tocando fora do segmento', async ({ pa
   }, { timeout: 5_000 })
 
   const downloadPromise = page.waitForEvent('download', { timeout: 30_000 })
-  await page.getByRole('button', { name: /salvar trecho/i }).click()
+  await page.getByRole('button', { name: /^exportar trecho$/i }).click()
   const download = await downloadPromise
 
   const info = await analyzeRecording(page, download)
@@ -242,8 +274,6 @@ test('T101 — salvar trecho com o vídeo tocando fora do segmento', async ({ pa
 // T097 — Exportar trecho como GIF animado
 test('T097 — marcar trecho → exportar GIF → download', async ({ page }) => {
   await uploadVideo(page)
-
-  await page.getByRole('button', { name: /trechos do vídeo/i }).click()
 
   const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
   await startInput.fill('0')
@@ -288,8 +318,6 @@ test('T098 — capturar frames → baixar ZIP', async ({ page }) => {
 test('T099 — marcar trecho → Usar no TextArt → segmento aparece no TextArt', async ({ page }) => {
   await uploadVideo(page)
 
-  await page.getByRole('button', { name: /trechos do vídeo/i }).click()
-
   const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
   await startInput.fill('0')
   await startInput.press('Enter')
@@ -308,15 +336,13 @@ test('T099 — marcar trecho → Usar no TextArt → segmento aparece no TextArt
   await expect(page.getByText('00:00.000 → 00:01.000')).toBeVisible()
 })
 
-// T102 — Salvar trecho COM áudio (vídeo com trilha de áudio, "Sem áudio" desmarcado)
-test('T102 — salvar trecho com áudio grava o conteúdo do segmento', async ({ page }) => {
+// T102 — Exportar COM áudio (vídeo com trilha de áudio, "Sem áudio" desmarcado)
+test('T102 — exportar trecho com áudio traz o conteúdo do segmento', async ({ page }) => {
   await page.goto('/frames')
   await page.locator('input[type="file"]').setInputFiles(
     path.join(process.cwd(), 'e2e', 'fixtures', 'test-audio.webm'),
   )
   await expect(page.getByRole('button', { name: /capturar frame/i })).toBeVisible({ timeout: 15_000 })
-
-  await page.getByRole('button', { name: /trechos do vídeo/i }).click()
 
   const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
   await startInput.fill('0')
@@ -326,21 +352,20 @@ test('T102 — salvar trecho com áudio grava o conteúdo do segmento', async ({
   await endInput.press('Enter')
   await page.getByRole('button', { name: /adicionar segmento/i }).click()
 
-  // "Sem áudio" fica DESMARCADO — o track de áudio entra na gravação
+  // "Sem áudio" fica DESMARCADO — a faixa de áudio entra na saída
 
   const downloadPromise = page.waitForEvent('download', { timeout: 30_000 })
-  await page.getByRole('button', { name: /salvar trecho/i }).click()
+  await page.getByRole('button', { name: /^exportar trecho$/i }).click()
   const download = await downloadPromise
 
   const info = await analyzeRecording(page, download)
   assertRecordingPlaysContent(info)
 })
 
-// T103 — Salvar trecho com formato MP4 (gravação MKV → conversão no navegador)
-test('T103 — salvar trecho em MP4 converte e baixa arquivo válido', async ({ page }) => {
+// T103 — Formato MP4. O contêiner agora é escrito direto pelo codificador: não
+// há mais gravação em MKV seguida de conversão no navegador (T131).
+test('T103 — exportar trecho em MP4 baixa arquivo válido, sem conversão', async ({ page }) => {
   await uploadVideo(page)
-
-  await page.getByRole('button', { name: /trechos do vídeo/i }).click()
 
   const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
   await startInput.fill('0')
@@ -354,21 +379,19 @@ test('T103 — salvar trecho em MP4 converte e baixa arquivo válido', async ({ 
   await page.getByRole('combobox', { name: /formato de saída do trecho/i }).selectOption('mp4')
 
   const downloadPromise = page.waitForEvent('download', { timeout: 30_000 })
-  await page.getByRole('button', { name: /salvar trecho/i }).click()
+  await page.getByRole('button', { name: /^exportar trecho$/i }).click()
   const download = await downloadPromise
 
   expect(download.suggestedFilename()).toBe('test-trecho.mp4')
 
-  // O MP4 convertido precisa reproduzir o trecho de verdade
+  // O MP4 precisa reproduzir o trecho de verdade
   const info = await analyzeRecording(page, download)
   assertRecordingPlaysContent(info)
 })
 
-// T100 — Salvar trecho com resolução de saída maior que a do vídeo (upscale via canvas)
-test('T100 — salvar trecho com saída 720p gera download', async ({ page }) => {
+// T100 — Resolução de saída maior que a do vídeo (ampliação no canvas de saída)
+test('T100 — exportar trecho com saída 720p gera download', async ({ page }) => {
   await uploadVideo(page)
-
-  await page.getByRole('button', { name: /trechos do vídeo/i }).click()
 
   const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
   await startInput.fill('0')
@@ -382,12 +405,12 @@ test('T100 — salvar trecho com saída 720p gera download', async ({ page }) =>
   await page.getByRole('checkbox', { name: /salvar trecho sem áudio/i }).check()
 
   const downloadPromise = page.waitForEvent('download', { timeout: 30_000 })
-  await page.getByRole('button', { name: /salvar trecho/i }).click()
+  await page.getByRole('button', { name: /^exportar trecho$/i }).click()
   const download = await downloadPromise
 
-  expect(download.suggestedFilename()).toMatch(/-trecho\.(webm|mp4|mkv)$/i)
+  expect(download.suggestedFilename()).toMatch(/-trecho\.(webm|mp4)$/i)
 
-  // O upscale via canvas também precisa gravar o trecho de verdade
+  // A ampliação também precisa trazer o trecho de verdade
   const info = await analyzeRecording(page, download)
   assertRecordingPlaysContent(info)
 })

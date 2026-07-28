@@ -1,34 +1,30 @@
 import { create } from 'zustand'
-import type { Frame, Segment, RecordingState } from '../../../types'
+import { createSegmentsSlice, type SegmentsSlice } from '../../../shared/player/segmentsSlice'
+import type { Frame } from '../../../types'
 
-interface FrameExtractorState {
+interface FrameExtractorState extends SegmentsSlice {
   frames: Frame[]
   selectedFrameId: string | null
   checkedIds: string[]
-  segments: Segment[]
-  recordingState: RecordingState
   addFrame: (frame: Omit<Frame, 'id'>) => void
   selectFrame: (id: string) => void
   removeFrame: (id: string) => void
   clearFrames: () => void
   toggleChecked: (id: string) => void
   clearChecked: () => void
-  addSegment: (segment: Segment) => void
-  removeSegment: (index: number) => void
-  clearSegments: () => void
-  setRecordingState: (state: RecordingState) => void
 }
 
 function generateId(): string {
   return Math.random().toString(36).slice(2, 10)
 }
 
-export const useFrameExtractorStore = create<FrameExtractorState>()((set) => ({
+export const useFrameExtractorStore = create<FrameExtractorState>()((set, get) => ({
+  // Trechos, rascunho e validação vêm da fatia compartilhada (T139)
+  ...createSegmentsSlice(set, get),
+
   frames: [],
   selectedFrameId: null,
   checkedIds: [],
-  segments: [],
-  recordingState: 'idle',
 
   addFrame: (frame) =>
     set((state) => {
@@ -55,13 +51,4 @@ export const useFrameExtractorStore = create<FrameExtractorState>()((set) => ({
     })),
 
   clearChecked: () => set({ checkedIds: [] }),
-
-  addSegment: (segment) => set((state) => ({ segments: [...state.segments, segment] })),
-
-  removeSegment: (index) =>
-    set((state) => ({ segments: state.segments.filter((_, i) => i !== index) })),
-
-  clearSegments: () => set({ segments: [], recordingState: 'idle' }),
-
-  setRecordingState: (recordingState) => set({ recordingState }),
 }))

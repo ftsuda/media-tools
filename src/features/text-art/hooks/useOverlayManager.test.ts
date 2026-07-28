@@ -5,7 +5,7 @@ import { useTextArtStore } from '../store/textArtStore'
 // T058 — useOverlayManager: CRUD de overlays no textArtStore
 
 beforeEach(() => {
-  useTextArtStore.setState({ overlays: [], selectedOverlayId: null, segments: [], recordingState: 'idle' })
+  useTextArtStore.setState({ overlays: [], selectedOverlayId: null, segments: [] })
 })
 
 const TEXT_INIT = {

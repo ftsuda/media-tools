@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef, type CSSProperties } from 'react'
 import { EmptyDropZone } from '../../../shared/components/EmptyDropZone'
 import { WorkspacePanels } from '../../../shared/components/WorkspacePanels'
-import { VideoPlayer } from '../../../shared/components/VideoPlayer'
+import { VideoPlayerProvider } from '../../../shared/player/VideoPlayerProvider'
+import { VideoWorkbench } from '../../../shared/player/VideoWorkbench'
+import { useVideoController } from '../../../shared/player/useVideoController'
 import { ZoomControls } from '../../../shared/components/ZoomControls'
 import { useMediaLoader } from '../../../shared/hooks/useMediaLoader'
 import { useZoom } from '../../../shared/hooks/useZoom'
@@ -12,12 +14,10 @@ import { useCanvasRenderer } from '../hooks/useCanvasRenderer'
 import { useCanvasInteraction } from '../hooks/useCanvasInteraction'
 import { useAutoSave } from '../hooks/useAutoSave'
 import { useRestoreTextArt } from '../hooks/useRestoreTextArt'
-import { useSegments } from '../hooks/useSegments'
 import type { SnapGuide } from '../hooks/useSnapGuides'
 import type { OverlayBoundsMap } from '../hooks/useCanvasRenderer'
-import { RecordingControls } from './RecordingControls'
-import { SegmentEditor } from './SegmentEditor'
-import { SeekBarWithSegments } from '../../../shared/components/SeekBarWithSegments'
+import { ExportControls } from './ExportControls'
+import { AnimationEditor } from './AnimationEditor'
 import { OverlayList } from './OverlayList'
 import { TextOverlayForm } from './TextOverlayForm'
 import { ImageOverlayForm } from './ImageOverlayForm'
@@ -49,40 +49,25 @@ export function TextArtPage() {
   const clearAll = useTextArtStore((s) => s.clearAll)
   const blurredBgMode = useTextArtStore((s) => s.blurredBgMode)
   const setBlurredBgMode = useTextArtStore((s) => s.setBlurredBgMode)
+  const stillDuration = useTextArtStore((s) => s.stillDuration)
+  const setStillDuration = useTextArtStore((s) => s.setStillDuration)
 
   const selectedOverlay = overlays.find((o) => o.id === selectedOverlayId) ?? null
 
-  const videoRef = useRef<HTMLVideoElement>(null)
+  // T142 — a linha de tempo é a do vídeo ou, com imagem, a declarada (T129a).
+  // O `<video>` continua existindo oculto atrás do canvas: é a fonte de imagem.
+  const isVideo = info?.type === 'video'
+  const controller = useVideoController({
+    url: isVideo ? (info?.url ?? null) : null,
+    fallbackDuration: stillDuration,
+  })
+  const videoRef = controller.videoRef
   const guidesRef = useRef<SnapGuide[]>([])
   const boundsRef = useRef<OverlayBoundsMap>(new Map())
-  const { canvasRef } = useCanvasRenderer(info, videoRef, guidesRef, boundsRef)
-  useCanvasInteraction(canvasRef, guidesRef, boundsRef)
+  const { canvasRef, mediaRef, requestRedraw } = useCanvasRenderer(info, videoRef, guidesRef, boundsRef)
+  useCanvasInteraction(canvasRef, guidesRef, boundsRef, requestRedraw)
   useAutoSave()
   const { restore } = useRestoreTextArt()
-  const { segments } = useSegments()
-  const [videoCurrentTime, setVideoCurrentTime] = useState(0)
-  const [videoDuration, setVideoDuration] = useState(0)
-
-  useEffect(() => {
-    const video = videoRef.current
-    if (!video) return
-    const onTimeUpdate = () => setVideoCurrentTime(video.currentTime)
-    const onDurationChange = () => setVideoDuration(video.duration || 0)
-
-    // Sincroniza imediatamente — o vídeo pode já estar posicionado quando
-    // o efeito roda, e timeupdate só dispara durante a reprodução
-    onTimeUpdate()
-    onDurationChange()
-
-    video.addEventListener('timeupdate', onTimeUpdate)
-    video.addEventListener('seeked', onTimeUpdate)
-    video.addEventListener('durationchange', onDurationChange)
-    return () => {
-      video.removeEventListener('timeupdate', onTimeUpdate)
-      video.removeEventListener('seeked', onTimeUpdate)
-      video.removeEventListener('durationchange', onDurationChange)
-    }
-  }, [info])
 
   useEffect(() => {
     restore()
@@ -226,6 +211,7 @@ export function TextArtPage() {
       : { width: naturalFit.w * zoom, height: naturalFit.h * zoom, cursor: 'crosshair' }
 
   return (
+    <VideoPlayerProvider controller={controller}>
     <WorkspacePanels
       sideLabel="Controles do TextArt"
       toolbar={
@@ -287,48 +273,53 @@ export function TextArtPage() {
         </>
       }
       center={
-        <>
-          {/* Canvas scroll area */}
-          <div className="flex-grow-1 overflow-auto" style={{ minHeight: 0 }}>
-            <canvas
-              ref={canvasRef}
-              className="d-block border rounded"
-              style={canvasStyle}
-              tabIndex={0}
-              aria-label="Canvas de edição"
-            />
-          </div>
-
-          {/* Video controls (only for video) */}
-          {info.type === 'video' && (
-            <div className="flex-shrink-0 d-flex flex-column gap-2 mt-2">
-              <VideoPlayer url={info.url} videoRef={videoRef} hideVideo />
-              <div
-                className="border rounded p-2 d-flex flex-column gap-3 overflow-auto"
-                style={{ maxHeight: 200 }}
-              >
-                <div>
-                  <p className="small text-secondary mb-2">Trechos para gravação</p>
-                  <SeekBarWithSegments
-                    duration={videoDuration}
-                    currentTime={videoCurrentTime}
-                    segments={segments}
-                    onSeek={(t) => {
-                      if (videoRef.current) videoRef.current.currentTime = t
-                    }}
+        /*
+          O canvas é a superfície visível; o `<video>` fica oculto atrás dele,
+          servindo de fonte de imagem (`surface="canvas"`). Trechos e
+          exportação valem para vídeo E imagem — a imagem não tem duração
+          própria, então ela é declarada aqui (T129a).
+        */
+        <VideoWorkbench
+          segmentsStore={useTextArtStore}
+          surface="canvas"
+          footer={
+            <>
+              {!isVideo && (
+                <label className="d-flex align-items-center gap-2 small mb-0">
+                  Duração (s):
+                  <input
+                    type="number"
+                    className="form-control form-control-sm"
+                    style={{ width: 90 }}
+                    min={0.1}
+                    step={0.5}
+                    value={stillDuration}
+                    aria-label="Duração da linha de tempo da imagem"
+                    title="A imagem não tem duração própria: este valor define a linha de tempo em que os trechos são marcados"
+                    onChange={(e) => setStillDuration(parseFloat(e.target.value) || 0)}
                   />
-                  <div className="mt-2">
-                    <SegmentEditor currentTime={videoCurrentTime} />
-                  </div>
-                </div>
-                <div>
-                  <p className="small text-secondary mb-2">Gravação</p>
-                  <RecordingControls canvasRef={canvasRef} videoRef={videoRef} />
-                </div>
+                </label>
+              )}
+              <div>
+                <p className="small text-secondary mb-2">Exportação</p>
+                <ExportControls
+                  canvasRef={canvasRef}
+                  mediaRef={mediaRef}
+                  mediaType={info.type}
+                  file={file}
+                />
               </div>
-            </div>
-          )}
-        </>
+            </>
+          }
+        >
+          <canvas
+            ref={canvasRef}
+            className="d-block border rounded"
+            style={canvasStyle}
+            tabIndex={0}
+            aria-label="Canvas de edição"
+          />
+        </VideoWorkbench>
       }
       side={
         <>
@@ -392,23 +383,33 @@ export function TextArtPage() {
             {selectedOverlay?.type === 'text' && (
               <div className="border rounded">
                 <p className="small text-secondary mb-0 px-2 pt-2">Editar texto</p>
-                <TextOverlayForm overlay={selectedOverlay as TextOverlay} videoCurrentTime={videoCurrentTime} />
+                <TextOverlayForm overlay={selectedOverlay as TextOverlay} getCurrentTime={controller.time.get} />
               </div>
             )}
             {selectedOverlay?.type === 'image' && (
               <div className="border rounded">
                 <p className="small text-secondary mb-0 px-2 pt-2">Editar imagem</p>
-                <ImageOverlayForm overlay={selectedOverlay as ImageOverlay} videoCurrentTime={videoCurrentTime} />
+                <ImageOverlayForm overlay={selectedOverlay as ImageOverlay} getCurrentTime={controller.time.get} />
               </div>
             )}
             {selectedOverlay?.type === 'emoji' && (
               <div className="border rounded">
                 <p className="small text-secondary mb-0 px-2 pt-2">Editar emoji</p>
-                <EmojiOverlayForm overlay={selectedOverlay as EmojiOverlay} videoCurrentTime={videoCurrentTime} />
+                <EmojiOverlayForm overlay={selectedOverlay as EmojiOverlay} getCurrentTime={controller.time.get} />
+              </div>
+            )}
+
+            {/* T129c — a animação existia no store desde sempre, mas não tinha
+                onde ser configurada */}
+            {selectedOverlay && (
+              <div className="border rounded">
+                <p className="small text-secondary mb-0 px-2 pt-2">Animação</p>
+                <AnimationEditor overlay={selectedOverlay} />
               </div>
             )}
         </>
       }
     />
+    </VideoPlayerProvider>
   )
 }

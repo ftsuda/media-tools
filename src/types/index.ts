@@ -1,5 +1,12 @@
 export type MediaType = 'image' | 'video'
 
+/**
+ * Contexto 2D de qualquer canvas. A exportação offline desenha em
+ * `OffscreenCanvas`, a pré-visualização em `<canvas>`; o mesmo código de
+ * desenho serve aos dois.
+ */
+export type Canvas2DContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+
 export interface MediaDimensions {
   width: number
   height: number
@@ -106,8 +113,6 @@ export interface Segment {
   start: number
   end: number
 }
-
-export type RecordingState = 'idle' | 'recording' | 'stopping' | 'converting'
 
 // Omit distribuído sobre union — necessário porque Omit<A|B, K> não distribui por padrão
 export type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never

@@ -16,7 +16,7 @@ beforeEach(async () => {
   resetAutoSaveDb()
   const { indexedDBService } = await import('../../../shared/services/indexedDBService')
   vi.mocked(indexedDBService.put).mockClear()
-  useTextArtStore.setState({ overlays: [], selectedOverlayId: null, segments: [], recordingState: 'idle' })
+  useTextArtStore.setState({ overlays: [], selectedOverlayId: null, segments: [] })
 })
 
 afterEach(() => {

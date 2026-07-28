@@ -17,7 +17,7 @@ const OV2: TextOverlay = {
 }
 
 beforeEach(() => {
-  useTextArtStore.setState({ overlays: [OV1, OV2], selectedOverlayId: null, segments: [], recordingState: 'idle' })
+  useTextArtStore.setState({ overlays: [OV1, OV2], selectedOverlayId: null, segments: [] })
 })
 
 describe('OverlayList', () => {

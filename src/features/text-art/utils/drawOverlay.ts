@@ -1,4 +1,4 @@
-import type { Overlay } from '../../../types'
+import type { Canvas2DContext, Overlay } from '../../../types'
 
 // Resolves the effective opacity and visible content for an overlay given the
 // current video time (seconds). All animation phases are keyed to video
@@ -57,11 +57,30 @@ function resolveAnimation(
 }
 
 const imageCache = new Map<string, HTMLImageElement>()
+const imageListeners = new Set<() => void>()
+
+/**
+ * T144 — Aviso de que uma imagem de overlay terminou de carregar.
+ *
+ * O carregamento é assíncrono e não passa por store nenhum: quem desenha só
+ * descobre a imagem no desenho seguinte. Enquanto a pré-visualização redesenhava
+ * em laço infinito isso se resolvia sozinho; com o desenho sob demanda, é
+ * preciso avisar.
+ */
+export function subscribeImageLoads(listener: () => void): () => void {
+  imageListeners.add(listener)
+  return () => {
+    imageListeners.delete(listener)
+  }
+}
 
 function getOrLoadImage(src: string): HTMLImageElement | null {
   if (imageCache.has(src)) return imageCache.get(src)!
   const img = new Image()
-  img.onload = () => imageCache.set(src, img)
+  img.onload = () => {
+    imageCache.set(src, img)
+    for (const listener of imageListeners) listener()
+  }
   img.src = src
   return null
 }
@@ -70,7 +89,7 @@ export function getLoadedImage(src: string): HTMLImageElement | null {
   return imageCache.get(src) ?? null
 }
 
-function applyShadow(ctx: CanvasRenderingContext2D, overlay: Overlay): void {
+function applyShadow(ctx: Canvas2DContext, overlay: Overlay): void {
   const blur = overlay.shadowBlur ?? 5
   const ox = overlay.shadowOffsetX ?? 2
   const oy = overlay.shadowOffsetY ?? 2
@@ -83,7 +102,7 @@ function applyShadow(ctx: CanvasRenderingContext2D, overlay: Overlay): void {
 }
 
 export function drawOverlay(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   overlay: Overlay,
   videoTime = 0,
 ): void {

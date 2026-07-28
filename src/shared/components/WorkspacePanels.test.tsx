@@ -38,6 +38,15 @@ describe('WorkspacePanels', () => {
     ).toBeInTheDocument()
   })
 
+  // T154 — o centro é onde a mídia aparece: 9 colunas contra 3 do painel
+  it('o centro ocupa três quartos da largura em telas largas', () => {
+    render(<WorkspacePanels center={<div>centro</div>} side={<div />} />)
+
+    const center = screen.getByText('centro').parentElement
+    expect(center).toHaveClass('col-xl-9')
+    expect(screen.getByRole('complementary')).toHaveClass('col-xl-3')
+  })
+
   it('renderiza a toolbar quando informada', () => {
     render(
       <WorkspacePanels

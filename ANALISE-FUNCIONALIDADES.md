@@ -1,5 +1,13 @@
 # Análise de Funcionalidades — Ferramentas de Mídia
 
+> **Este documento é o retrato do ponto de partida, e é mantido assim de propósito.**
+> Ele descreve os três HTMLs standalone como estavam **antes** da migração para React —
+> incluindo a gravação por `MediaRecorder` do `media-textart.html`, que não existe mais
+> em lugar nenhum do app. Para o estado atual — fluxo de exportação, atalhos e como
+> rodar — veja o [README.md](README.md); para o porquê de cada mudança,
+> [DECISOES-TECNICAS.md](DECISOES-TECNICAS.md). A seção final,
+> [Como cada ponto foi resolvido](#como-cada-ponto-foi-resolvido), liga um ao outro.
+
 Análise descritiva das ferramentas existentes no diretório, com vistas à
 **unificação de todas em um único aplicativo**. Nenhum arquivo (além deste MD)
 foi criado ou alterado.
@@ -245,6 +253,33 @@ Recorrem nas três ferramentas e seriam unificáveis:
 - **Escopo de JS**: frame-extractor usa IIFE estrito; CropLab e TextArt usam
   escopo global com `onclick` inline. Na unificação, padronizar (módulos/IIFE) e
   prefixar IDs por aba para evitar colisões (ex.: ambos têm `#canvas`, `sel`, `img`).
+
+---
+
+## Como cada ponto foi resolvido
+
+Fechamento do ciclo (T147). Cada recomendação acima, e onde ela foi parar.
+
+| Ponto levantado aqui | Situação | Onde |
+|---|---|---|
+| App único com abas/modos | Feito: rotas `/frames`, `/crop`, `/textart` sob um layout comum | `src/app/routes.tsx` |
+| Player de vídeo único (a "forte duplicação") | Feito: um controlador dono do elemento, publicado por contexto, com superfície, transporte, barra única e atalhos | `src/shared/player/`, DT-018 |
+| Detecção de FPS levada ao TextArt | Feito por consequência: o fps detectado virou propriedade do controlador, e não mais estado preso ao player do frame-extractor | `useVideoController` |
+| `formatTime`/`fmtTime`/`fmtTimeMs` e demais utilitários repetidos | Feito | `src/shared/utils/` |
+| Upload/drag-and-drop unificado | Feito | `FileDropZone`, `EmptyDropZone` |
+| Manipulação no canvas (handles, hit-test, coordenadas) | Parcial: CropLab e TextArt continuam com implementações próprias — as interações são diferentes o bastante para que unificá-las custasse mais do que rende | — |
+| Dois temas escuros distintos | Feito: paleta única para as três, com alternância claro/escuro | `src/app/ThemeProvider.tsx`, `ThemeToggle` |
+| Recorte aplicável a frame de vídeo | Feito: "Enviar para CropLab" a partir do frame capturado | `sendMediaToTool` |
+| Extração de frames alimentando outras ferramentas | Feito: frame → CropLab ou TextArt; vídeo + trechos → TextArt | `sendSegmentsToTextArt` |
+| Hook `onCropReady` como padrão de integração | Descartado: a passagem entre ferramentas acontece por store compartilhado e IndexedDB, dentro do mesmo app — um hook global no `window` resolveria um problema que a unificação eliminou | — |
+| **`MediaRecorder` "manter o fallback e comunicar ao usuário"** | **Invertido.** O `MediaRecorder` foi apagado por completo, e com ele os contornos que existiam para compensá-lo. A recomendação fazia sentido enquanto a gravação em tempo real era o único caminho; o diagnóstico de doze defeitos (D01–D12) mostrou que ela *era* o problema | DT-015, DT-021 |
+| Revogação de `URL.createObjectURL` e fechamento de recursos | Feito | `useMediaLoader`, `VideoSample.close()` no exportador |
+| Escopo de JS e colisão de IDs | Resolvido pela migração: módulos ES, componentes isolados, sem `onclick` inline | — |
+
+As sete "funcionalidades para serem adicionadas" listadas abaixo estão todas
+entregues: persistência em IndexedDB, presets verticais no CropLab, fundo 9:16 borrado
+no TextArt, opacidade por overlay, animação de texto (aparecer, desaparecer,
+piscante), a reimplementação em React/TS e a alternância entre tema claro e escuro.
 
 ---
 

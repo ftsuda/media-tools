@@ -3,12 +3,18 @@ import * as fs from 'fs'
 
 /**
  * Carrega o clipe baixado de volta no navegador e amostra quadros DURANTE a
- * reprodução (ordem de apresentação): seeks no blob são pouco confiáveis —
- * WebM do MediaRecorder não tem índice de cues e podem resolver sempre para
- * o mesmo keyframe. Permite validar que a gravação tem duração real, não
- * começa preta e o conteúdo varia (a fixture alterna a cor de fundo a cada
- * 100 ms).
+ * reprodução (ordem de apresentação): seeks no blob são pouco confiáveis e
+ * podem resolver sempre para o mesmo keyframe. Permite validar que o clipe tem
+ * duração real, não começa preto e o conteúdo varia (a fixture alterna a cor de
+ * fundo a cada 100 ms).
+ *
+ * O período de amostragem é 37 ms de propósito: com 100 ms ele bate certo com a
+ * alternância da fixture e todas as amostras caem na mesma fase, fazendo o
+ * clipe parecer estático. Isso só apareceu na FASE 12 — enquanto a gravação era
+ * em tempo real, o próprio jitter dela desalinhava as amostras e escondia o
+ * problema. Com a exportação offline a cadência é exata, e o alias vira certeza.
  */
+const SAMPLE_PERIOD_MS = 37
 export async function analyzeRecording(page: Page, download: Download) {
   const filePath = await download.path()
   const buf = fs.readFileSync(filePath!)
@@ -21,7 +27,7 @@ export async function analyzeRecording(page: Page, download: Download) {
     : name.endsWith('.mkv')
       ? 'video/x-matroska'
       : 'video/webm'
-  return await page.evaluate(async ({ b64, mime }) => {
+  return await page.evaluate(async ({ b64, mime, period }) => {
     const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
     const blob = new Blob([bytes], { type: mime })
     const url = URL.createObjectURL(blob)
@@ -32,7 +38,7 @@ export async function analyzeRecording(page: Page, download: Download) {
       video.onloadedmetadata = () => res()
       video.onerror = () => rej(new Error('não foi possível carregar a gravação'))
     })
-    // WebM do MediaRecorder não grava duração no cabeçalho — força o cálculo
+    // Contêiner sem duração no cabeçalho (D07) — força o cálculo
     if (!isFinite(video.duration)) {
       video.currentTime = 1e10
       await new Promise<void>((res) => {
@@ -69,7 +75,7 @@ export async function analyzeRecording(page: Page, download: Download) {
         const count = d.length / 4
         samples.push({ t: video.currentTime, r: r / count, g: g / count, b: b / count })
       }
-      const timer = setInterval(sample, 100)
+      const timer = setInterval(sample, period)
       video.onended = () => {
         clearInterval(timer)
         res()
@@ -82,7 +88,7 @@ export async function analyzeRecording(page: Page, download: Download) {
     })
     URL.revokeObjectURL(url)
     return { duration, samples }
-  }, { b64, mime })
+  }, { b64, mime, period: SAMPLE_PERIOD_MS })
 }
 
 /** Asserções para um trecho de ~1s da fixture animada. */

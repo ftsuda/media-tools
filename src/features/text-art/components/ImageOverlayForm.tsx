@@ -4,10 +4,10 @@ import type { ImageOverlay } from '../../../types'
 
 interface ImageOverlayFormProps {
   overlay: ImageOverlay
-  videoCurrentTime?: number
+  getCurrentTime?: () => number
 }
 
-export function ImageOverlayForm({ overlay, videoCurrentTime }: ImageOverlayFormProps) {
+export function ImageOverlayForm({ overlay, getCurrentTime }: ImageOverlayFormProps) {
   const updateOverlay = useTextArtStore((s) => s.updateOverlay)
 
   function update(fields: Partial<ImageOverlay>) {
@@ -48,7 +48,7 @@ export function ImageOverlayForm({ overlay, videoCurrentTime }: ImageOverlayForm
         />
       </div>
 
-      <BaseOverlayControls overlay={overlay} videoCurrentTime={videoCurrentTime} />
+      <BaseOverlayControls overlay={overlay} getCurrentTime={getCurrentTime} />
     </div>
   )
 }

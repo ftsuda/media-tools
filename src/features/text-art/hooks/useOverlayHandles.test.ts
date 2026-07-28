@@ -49,7 +49,6 @@ describe('useOverlayHandles', () => {
       overlays: [{ ...TEXT_OVERLAY }],
       selectedOverlayId: 'ov1',
       segments: [],
-      recordingState: 'idle',
     })
   })
 

@@ -3,7 +3,8 @@ import type { Overlay, EnterAnimationType, LoopAnimationType, ExitAnimationType 
 
 interface Props {
   overlay: Overlay
-  videoCurrentTime?: number
+  /** Lido no clique — não re-renderiza o formulário a cada quadro (DT-020). */
+  getCurrentTime?: () => number
 }
 
 interface SliderRowProps {
@@ -50,7 +51,7 @@ function SliderRow({ ariaLabel, min, max, step = 1, value, unit, onChange }: Sli
   )
 }
 
-export function BaseOverlayControls({ overlay, videoCurrentTime = 0 }: Props) {
+export function BaseOverlayControls({ overlay, getCurrentTime = () => 0 }: Props) {
   const updateOverlay = useTextArtStore((s) => s.updateOverlay)
 
   const strokeWidth = overlay.strokeWidth ?? 0
@@ -193,7 +194,7 @@ export function BaseOverlayControls({ overlay, videoCurrentTime = 0 }: Props) {
                 aria-label="Animação de entrada"
                 onChange={(e) => {
                   const t = e.target.value as EnterAnimationType | 'none'
-                  updAnim({ enter: t === 'none' ? undefined : { type: t, startAt: videoCurrentTime, duration: enterDuration } })
+                  updAnim({ enter: t === 'none' ? undefined : { type: t, startAt: getCurrentTime(), duration: enterDuration } })
                 }}
               >
                 <option value="none">Nenhuma</option>
@@ -222,7 +223,7 @@ export function BaseOverlayControls({ overlay, videoCurrentTime = 0 }: Props) {
                       className="btn btn-outline-secondary btn-sm"
                       title="Usar instante atual do vídeo"
                       aria-label="Definir início da entrada como instante atual do vídeo"
-                      onClick={() => updAnim({ enter: { type: enterType as EnterAnimationType, startAt: videoCurrentTime, duration: enterDuration } })}
+                      onClick={() => updAnim({ enter: { type: enterType as EnterAnimationType, startAt: getCurrentTime(), duration: enterDuration } })}
                     >
                       <i className="fa-solid fa-crosshairs" aria-hidden="true" />
                     </button>
@@ -282,7 +283,7 @@ export function BaseOverlayControls({ overlay, videoCurrentTime = 0 }: Props) {
                 aria-label="Animação de saída"
                 onChange={(e) => {
                   const t = e.target.value as ExitAnimationType | 'none'
-                  updAnim({ exit: t === 'none' ? undefined : { type: t, startAt: videoCurrentTime, duration: exitDuration } })
+                  updAnim({ exit: t === 'none' ? undefined : { type: t, startAt: getCurrentTime(), duration: exitDuration } })
                 }}
               >
                 <option value="none">Nenhuma</option>
@@ -310,7 +311,7 @@ export function BaseOverlayControls({ overlay, videoCurrentTime = 0 }: Props) {
                       className="btn btn-outline-secondary btn-sm"
                       title="Usar instante atual do vídeo"
                       aria-label="Definir início da saída como instante atual do vídeo"
-                      onClick={() => updAnim({ exit: { type: exitType as ExitAnimationType, startAt: videoCurrentTime, duration: exitDuration } })}
+                      onClick={() => updAnim({ exit: { type: exitType as ExitAnimationType, startAt: getCurrentTime(), duration: exitDuration } })}
                     >
                       <i className="fa-solid fa-crosshairs" aria-hidden="true" />
                     </button>

@@ -64,6 +64,39 @@ remuxava esse H.264 já degradado. Uma geração limpa a partir da fonte é melh
 Requisito de instalação: **nenhum**. `VideoDecoder`/`VideoEncoder` são nativos do Chrome/Edge
 desde a v94 e `mediabunny` já era dependência do projeto.
 
+### Medido na FASE 14 (T148)
+
+Fonte de 10 s em 1920×1080, trecho de 0 a 10 s, saída na mesma resolução. Medido do clique em
+"Exportar trecho" até o download, com um worker só. Máquina: Windows 11, medição em
+[e2e/performance.spec.ts](e2e/performance.spec.ts).
+
+| Saída | Navegador | 1080p/30 | 1080p/60 | Desvio de cadência |
+|---|---|---|---|---|
+| **MP4 / H.264** (padrão da interface) | Chrome instalado | **4,3 s → 2,32× o tempo real** | **5,6 s → 1,77×** | **0,00 ms** |
+| WebM / VP9 | Chrome instalado | 16,2 s → 0,62× | 29,0 s → 0,34× | 1,00 ms |
+| WebM / VP9 | Chromium do Playwright | 16,3 s → 0,61× | 30,0 s → 0,33× | 1,00 ms |
+
+**A promessa se confirma no caminho do produto, e só nele.** Em MP4/H.264 — o formato que a
+interface oferece primeiro, e o que tem codificador por hardware em praticamente qualquer
+máquina — 10 s de 1080p saem em 4,3 s. Em VP9 o mesmo pipeline fica **mais lento** que o tempo
+real: nesta máquina não há codificador VP9 por hardware, e Chrome instalado e Chromium do
+Playwright dão o mesmo número, o que confirma que o gargalo é o codec por software, não o
+navegador.
+
+Isso não reabre a comparação com o `MediaRecorder`: aquele caminho estava **preso** ao tempo
+real por construção — nunca poderia passar de 1×, e a 1080p descartaria quadros para
+acompanhar. O que a medição delimita é até onde vale dizer "mais rápido que o tempo real": vale
+com codificador acelerado, e é uma afirmação sobre a máquina tanto quanto sobre o código. Por
+isso o teste só **cobra** o critério no caminho MP4; nos demais ele registra o número e aplica
+um teto de 5× o tempo real, que pega uma regressão de ordem de grandeza sem medir a GPU.
+
+**Sobre o desvio de 1 ms em WebM.** Não é jitter do pipeline: o Matroska guarda timestamps em
+milissegundos inteiros, e 1/30 s são 33,333 ms — a saída alterna 33 e 34 ms. O MP4, com
+timescale mais fina, mede 0,00 ms de desvio. As fixtures dos T108–T114 têm 25 fps, cujos 40 ms
+exatos escondem o efeito; foi a medição a 30 e 60 fps que o revelou. O critério de aceite nº 2
+do ciclo (desvio ≤ 1 ms) continua válido, com a ressalva de que em WebM o piso é a resolução do
+contêiner.
+
 ---
 
 ## DT-016 — `mediabunny` como camada de demux e mux
@@ -128,7 +161,7 @@ colateral, a duração declarada passa a ser exatamente a soma dos segmentos (D0
 exato no quadro, sem depender da granularidade de `timeupdate` (D02).
 
 A ordenação, fusão de sobreposições e limitação à duração ficam em `buildTimeline`
-(T108), função pura e testável sem WebCodecs — hoje essa validação não existe em lugar
+(T116), função pura e testável sem WebCodecs — hoje essa validação não existe em lugar
 nenhum (D10).
 
 ### O trecho é a única fonte da duração
@@ -140,14 +173,20 @@ pré-visualização anima em laço contínuo desde que a página carregou, sem c
 definidos. Como as animações de overlay são declaradas em tempos absolutos (`timeStart` /
 `timeEnd`, em `resolveAnimation`), não havia como saber que intervalo exportar.
 
+Ao escrever os testes da FASE 10 apareceu um detalhe que esta decisão pressupunha resolvido:
+a animação **não tem interface**. `AnimationEditor` existe, mas não é renderizado em lugar
+nenhum e guarda o estado apenas localmente, sem escrever no store; `TextOverlayForm` não expõe
+esses campos. O comportamento descrito aqui depende de o usuário conseguir declarar a animação,
+o que vira a T129c.
+
 **A duração da saída vem sempre dos instantes inicial e final do trecho marcado.** Com
 vídeo, o exportador decodifica a fonte nesse intervalo; com imagem estática, gera
 `(fim − início) × fps` quadros da mesma imagem, avançando `tFonte` normalmente — as
 animações são avaliadas contra esse relógio, exatamente como no caso com vídeo. Não é
 preciso criar campo novo de duração: o editor de trechos, que hoje só aparece para vídeo,
-passa a valer para imagem também (T121a).
+passa a valer para imagem também (T129a).
 
-Consequência desejada: a pré-visualização adota o mesmo relógio (T121b), e o que se vê na
+Consequência desejada: a pré-visualização adota o mesmo relógio (T129b), e o que se vê na
 tela passa a ser o que sai no arquivo — hoje as duas coisas divergem por construção.
 
 ---
@@ -209,7 +248,7 @@ ajuste nativo do range. O resultado é redundante na tela e ambíguo no teclado.
 
 **Uma barra só**, `PlayerTimeline`, que combina as duas responsabilidades: posição corrente e
 marcação visual dos segmentos. `SeekBarWithSegments` e o `<input>` interno do `VideoPlayer`
-são removidos em T135.
+são removidos em T143.
 
 O `step` da barra passa a ser `1/fps` do fps efetivo do controlador, não mais um `0.01` fixo
 de um lado e `1/fps` do outro.
@@ -237,7 +276,38 @@ justamente a fonte de imprecisão que se quer eliminar.
 
 `useVideoController` usa `requestVideoFrameCallback` como relógio. O valor é mantido em ref e
 publicado por assinatura pontual, de modo que só os componentes que exibem o tempo re-renderizam
-(T137) — não a página inteira.
+— não a página inteira.
+
+### Executado na FASE 13
+
+O plano previa o relógio no T133 e a assinatura pontual só no T145 (FASE 14). Feito nessa ordem,
+a FASE 13 entregaria o relógio novo com `useState`: 30 a 60 re-renders por segundo da página
+inteira, contra os quatro por segundo do `timeupdate` que ela veio substituir — uma regressão
+conhecida, deixada de pé entre uma fase e outra. A assinatura foi antecipada para o T133.
+
+O valor mora em `timeSource.ts`, fora do React, com três operações: `get()` para quem lê dentro
+de um manipulador de evento e não precisa re-renderizar nada, `subscribe()` para
+`useSyncExternalStore`, e `set()` para o relógio. Os leitores se dividem assim:
+
+| Quem | Como lê | Re-renderiza |
+|---|---|---|
+| Relógio do transporte, barra de busca | `usePlayerTime()` | só o próprio componente |
+| Editor de trechos ("marcar início"), formulários de overlay (`startAt`) | `time.get()` no clique | nunca |
+
+O que sobrava para a FASE 14 era a pré-visualização do TextArt, que ainda redesenhava em
+`requestAnimationFrame` incondicional — resolvido no T144, e registrado em DT-025.
+
+### Medido na FASE 14
+
+O T145 fechou a conta: **60 quadros de relógio não produzem nenhum re-render do
+`VideoWorkbench`**. O que re-renderiza é só o `<span>` do relógio e o `<input>` da barra, cada um
+assinando por conta própria; marcar um trecho, aí sim, re-renderiza — porque a lista mudou de
+verdade.
+
+**`seek` adianta o relógio em vez de esperar o quadro.** O `requestVideoFrameCallback` só chega
+alguns milissegundos depois da busca, e a barra é um `input` controlado: sem o adiantamento, o
+cursor voltaria à posição antiga entre o arrasto e a chegada do quadro. O valor adiantado é o
+mesmo que o elemento vai reportar — não é um segundo relógio.
 
 ---
 
@@ -265,16 +335,53 @@ provavelmente já estaria quebrado.
 ### Decisão
 
 **Caminho único.** `useClipRecorder`, `useMediaRecorder`, `recorderMime` e `convertToMp4` são
-apagados em T118, junto com os testes que os cobrem.
+apagados em T126, junto com os testes que os cobrem.
 
 A recusa de uma fonte deixa de ser um caso de degradação e passa a ser um caso de erro
-explícito: `checkExportSupport(file)` (T115) roda **antes** de habilitar o botão de exportar
-e, quando recusa, desabilita o botão com o motivo exato (T138). O usuário descobre o problema
+explícito: `checkExportSupport(file)` (T123) roda **antes** de habilitar o botão de exportar
+e, quando recusa, desabilita o botão com o motivo exato (T146). O usuário descobre o problema
 no momento de carregar o arquivo, não no meio de uma exportação.
 
 Se a recusa se mostrar frequente na prática — algo que a escolha de Chrome/Edge como alvo
 torna improvável — a resposta correta será acrescentar o codec faltante à configuração do
 decodificador, não ressuscitar a captura em tempo real.
+
+### Executado na FASE 12
+
+Os quatro arquivos foram apagados, e com eles o aquecimento de codificador, o guarda de
+`blob.size < 2048`, o piso de 240 px, a escolha de contêiner por tentativa e erro e a conversão
+pós-gravação. `grep -r "MediaRecorder" src/` não retorna nada. O tipo `RecordingState` também
+saiu: não existe mais gravação a ter estado, e o que restou é o `exportStore` (T132).
+
+O `checkExportSupport` está pronto e testado, mas ainda **não** está ligado à interface — isso
+é o T146, na FASE 14. Até lá, uma fonte recusada falha durante a exportação, com a mensagem
+tipada que `describeExportError` produz, em vez de falhar antes de começar.
+
+### Ligado na FASE 14
+
+O T146 fechou a promessa. `useExportSupport(file)` roda ao carregar a mídia nas duas ferramentas
+e mostra o motivo exato da recusa ao lado do botão e no `title`. Três decisões que o T146 obrigou
+a tomar:
+
+- **A verificação não bloqueia enquanto corre.** Desabilitar o botão por precaução trocaria uma
+  recusa rara por uma espera em todo carregamento. Se o clique chegar antes da resposta, o
+  caminho antigo continua valendo — e ele já dá a mensagem certa.
+- **A imagem estática do TextArt não tem fonte a abrir, mas precisa de codificador.**
+  `checkEncoderSupport()` é a metade da guarda que responde sem arquivo nenhum.
+- **O GIF continua disponível quando o vídeo é recusado.** Ele desenha o `<video>` no canvas e
+  não passa por WebCodecs; desabilitá-lo junto seria estender a recusa a quem não a sofre.
+
+**Correção posterior — só recusa definitiva bloqueia.** Na primeira versão qualquer recusa
+desabilitava o botão, e isso se mostrou pior que o problema que veio resolver: a verificação roda
+**uma vez por arquivo** e nunca reteta, então uma leitura que falhasse por algo passageiro
+bloqueava a exportação para sempre, sem oferecer nem uma segunda tentativa. Foi visto na prática,
+com uma das fixtures da suíte E2E sendo recusada de forma intermitente sob carga.
+
+Agora só `CodecNaoSuportado` bloqueia — um navegador não ganha decodificador entre um clique e
+outro. `FonteIlegivel` vira aviso: o motivo aparece, o botão continua clicável, e se a fonte for
+mesmo ilegível a exportação falha com a mesma mensagem tipada, que é o comportamento anterior ao
+T146. A guarda passou a ser estritamente melhor que o que havia antes dela, em vez de trocar um
+modo de falha por outro.
 
 ---
 
@@ -305,13 +412,434 @@ quadro da fonte um quadro da saída representa.
 
 ### Decisão
 
-**Gerar com `mediabunny` no `global-setup`.** Vídeo CFR de 25 fps, 4 s, 320×180, com cada
-quadro pintado numa cor que codifica seu índice (`r = idx & 0xff`, com `g` e `b` como
-verificação). Ler a cor média de um quadro da saída devolve o índice do quadro da fonte que o
-originou — é isso que torna possível afirmar "o segmento começou exatamente no quadro 50" e
-"não há quadro repetido na emenda".
+**Gerar com `mediabunny` no `global-setup`.** Vídeo CFR de 25 fps, 4 s, 320×180. O `webServer`
+do Playwright sobe **antes** do `globalSetup` (`createPluginSetupTasks` precede `globalSetups`
+em `playwright/lib/runner/index.js`), então a página do setup tem servidor disponível; ainda
+assim, o módulo é servido por `page.route` a partir de `dist/bundles/mediabunny.min.mjs`, o que
+mantém o setup independente do Vite.
+
+### O índice vai em blocos binários, não em cor
+
+A primeira versão desta decisão codificava o índice na cor do quadro (`r = idx & 0xff`). Um
+spike mostrou que **isso não sobrevive à compressão com perdas**: pedindo o quadro 50 de um
+VP9 recém-escrito, cuja cor deveria ser `rgb(50,100,205)`, a leitura devolveu `rgb(49,100,203)`.
+Com um passo de 1 por quadro, índices vizinhos ficam indistinguíveis — e o clipe exportado
+passa por *duas* gerações de compressão, não uma.
+
+O índice é gravado em **8 blocos chapados de preto ou branco**, um por bit. Áreas grandes de
+luminância extrema sobrevivem a qualquer quantização com folga, e a leitura vira um limiar em
+128 — imune a desvio de alguns níveis. Os 100 quadros da fixture cabem em 7 bits; o oitavo fica
+como verificação de paridade, para que um quadro mal lido seja detectado em vez de virar um
+índice plausível e errado.
+
+A paridade é **ímpar**, não par. Com paridade par, um quadro inteiramente preto tem zero blocos
+brancos, fecha a paridade e decodifica como índice 0 — e tela preta é justamente um dos defeitos
+que estes testes precisam detectar. Isso apareceu na prática: o T111 acusou "quadros lidos de 0
+a 99" num clipe de 0,5 s, e a suspeita inicial recaiu sobre quadros pretos se passando por
+quadro 0. Com paridade ímpar, tanto o quadro todo preto (0 brancos) quanto o todo branco (8
+brancos) são rejeitados como ilegíveis.
+
+O fundo continua colorido e variando, para que as asserções que já existem
+(`assertRecordingPlaysContent`, que exige conteúdo não-preto e variação ao longo do clipe)
+continuem valendo sobre a fixture nova.
+
+Ler os blocos de um quadro da saída devolve o índice do quadro da fonte que o originou — é
+isso que torna possível afirmar "o segmento começou exatamente no quadro 50" e "não há quadro
+repetido na emenda".
 
 O acoplamento apontado no contra é aceitável e limitado: a fixture exercita o caminho de
 **escrita** do `mediabunny`, enquanto o analisador (`e2e/clipAnalysis.ts`) exercita o de
 **leitura**. Um erro que se cancelasse nos dois sentidos ainda seria pego pelas asserções de
 índice, que comparam contra valores calculados independentemente pelo teste.
+
+---
+
+## DT-023 — O compositor substitui o canvas de pré-visualização na exportação
+
+**Data:** 2026-07-27
+**Status:** Decidida
+
+### Contexto
+
+O TextArt desenhava overlays num `<canvas>` visível e gravava esse canvas com
+`captureStream(30)`. Tudo o que estava na tela ia para o arquivo — inclusive o que não devia:
+a caixa de seleção do overlay escolhido e as guias de alinhamento. O código contornava isso
+escondendo os dois enquanto `recordingState !== 'idle'`, o que também tirava do usuário a
+referência visual justo quando ele mais queria conferir o enquadramento.
+
+Pior que isso, a pré-visualização passava a ser um **compromisso de desempenho**. O
+`blur(24px)` do modo 9:16 custa caro por quadro; enquanto ele estivesse no caminho da gravação,
+qualquer otimização da pré-visualização mexia no arquivo gerado. Foi o T113 que mediu o preço:
+`deltas entre 3,0 ms e 57,0 ms`, o pior jitter de toda a rede de segurança.
+
+A exportação offline abre uma terceira opção que não existia antes: desenhar num canvas que
+**ninguém vê**.
+
+### Decisão
+
+A exportação nunca lê o canvas de pré-visualização. `FrameComposer` (T117) recebe o quadro
+decodificado e o contexto de saída; `createOverlayComposer` (T128) desenha fundo e overlays
+nesse contexto. `drawOverlay` e `drawBlurredBg` são compartilhados entre os dois caminhos —
+uma implementação só, dois destinos.
+
+Três consequências que valem estar escritas:
+
+**O tempo dos overlays é o da fonte.** `FrameContext.sourceTime` é o instante do vídeo que
+alimenta aquele quadro, não `performance.now()`. A animação exportada coincide com a
+pré-visualizada independentemente de quanto tempo de parede a exportação levou. Foi isso que
+tornou o T112b possível: um overlay declarado para aparecer em 1,5 s aparece exatamente na
+metade de um trecho 1,0–2,0 s, sempre.
+
+**A resolução de saída é a do canvas de edição.** As coordenadas dos overlays são as do canvas
+onde o usuário os posicionou; qualquer outra escala deslocaria todos eles. Daí o
+`outputSize` explícito em `exportClip` — o TextArt não usa o seletor de resolução do Frame
+Extractor, e não é um esquecimento.
+
+**`drawBlurredBg` deixou de aceitar um elemento do DOM.** Um `VideoSample` decodificado não é
+`CanvasImageSource`. O que a função passou a pedir é `BlurDrawable` — largura, altura e "sei me
+desenhar num retângulo" —, com adaptadores para o elemento de mídia e para o quadro. É o mínimo
+que as duas fontes têm em comum, e evita duplicar a geometria de cover/contain.
+
+A caixa de seleção e as guias continuam escondidas durante a exportação, mas agora por escolha
+de interface, não por necessidade técnica: elas não têm mais como entrar no arquivo.
+
+---
+
+## DT-024 — Trechos normalizados na lista, e não só na exportação
+
+**Data:** 2026-07-27
+**Status:** Decidida
+
+### Contexto
+
+Cada ferramenta tinha o seu `segments` com `addSegment: (s) => [...segments, s]` e nenhuma
+validação. Ordenação, corte na duração, descarte de trecho degenerado e fusão de sobreposições
+aconteciam só dentro de `buildTimeline`, na hora de exportar (D10). A lista na tela e o arquivo
+gerado podiam discordar: dois trechos sobrepostos apareciam como dois e saíam como um.
+
+### Alternativas avaliadas
+
+| Opção | Prós | Contras |
+|---|---|---|
+| Manter a normalização só na exportação | Índice ↔ trecho estável; nada muda sob os pés do usuário | A lista mente sobre o que vai ser exportado — foi o que o T110 expôs |
+| **Normalizar ao adicionar** | O que está na lista é o que sai no arquivo | `updateSegment(índice, …)` deixa de fazer sentido: a lista se reordena e funde a cada inserção |
+| Normalizar e avisar | Transparente | Um aviso a explicar por que dois trechos viraram um é pior do que simplesmente mostrar um |
+
+### Decisão
+
+**Normalizar ao adicionar**, com uma regra só: `normalizeSegments(segments, duration?)` em
+`shared/utils`, chamada tanto pelo `segmentsSlice` quanto pelo `buildTimeline`. A exportação
+continua validando — ela é o contrato do núcleo e não pode depender de quem a chama — mas passou
+a ser idempotente na prática.
+
+`duration` é opcional nos dois lugares, com a mesma semântica: sem duração conhecida não há
+corte, para que uma fonte ainda sem metadados não transforme todos os trechos em vazios.
+
+`updateSegment` foi removido do `textArtStore`. Ele recebia um índice, e um índice guardado antes
+de uma inserção deixou de apontar para o mesmo trecho. Editar é remover e marcar de novo.
+
+### Fatia, não store global
+
+A fatia é uma **fábrica** (`createSegmentsSlice`) espalhada dentro do store de cada ferramenta,
+e não um store compartilhado como o `exportStore`. O código é um só; o estado, não. Um store
+global faria os trechos vazarem de uma ferramenta para a outra mesmo com mídias diferentes, e a
+gravação automática do TextArt passaria a persistir trechos marcados no Frame Extractor. A
+passagem entre as ferramentas continua sendo explícita, pelo botão "Usar no TextArt".
+
+### O rascunho mora na fatia
+
+`segmentDraft` — início, fim e "esperando o fim" — saiu do estado local do `SegmentEditor` para
+a fatia. Não é acoplamento gratuito: os atalhos `M`, `I` e `O` vivem no registro central de
+teclado (T138), que não tem como alcançar o estado local de um componente. Com o rascunho no
+store, o editor virou a vista dele, e o teclado e os botões escrevem no mesmo lugar.
+
+---
+
+## DT-025 — Pré-visualização redesenhada por invalidação, e não em laço
+
+**Data:** 2026-07-27
+**Status:** Decidida
+
+### Contexto
+
+O `useCanvasRenderer` do TextArt redesenhava em `requestAnimationFrame` incondicional: 60 vezes
+por segundo, para sempre, mesmo com o vídeo pausado, nenhum overlay selecionado e nada a mudar
+na tela. Enquanto a exportação era gravação em tempo real isso *era* o mecanismo — o arquivo
+saía do que o laço desenhava, e cada travada dele entrava no vídeo (D04, D05). Com a exportação
+offline o canvas de pré-visualização deixou de ser fonte do arquivo (DT-023), e o laço passou a
+ser custo puro.
+
+O laço, porém, cobria de graça três coisas que ninguém tinha declarado como dependências:
+
+- uma imagem de overlay que termina de carregar depois do desenho (o cache de `drawOverlay`
+  devolve `null` na primeira chamada);
+- as guias de alinhamento, apagadas no `mouseup` — que não escreve em store nenhum;
+- a animação de overlay sobre **imagem estática**, cujo tempo vem do relógio e não da mídia
+  (T129b), de modo que nada "muda" para avisar que a fase seguinte chegou.
+
+### Alternativas avaliadas
+
+| Opção | Prós | Contras |
+|---|---|---|
+| Manter o laço com bandeira de sujeira | Nada a declarar; as três dependências continuam cobertas | O laço segue acordando 60×/s para decidir não fazer nada. Adia o custo em vez de removê-lo |
+| Só trocar o laço por `requestVideoFrameCallback` no caso de vídeo | Resolve o caso mais pesado sem risco | A imagem estática continua com laço infinito, e a inconsistência entre os dois caminhos vira permanente |
+| **Invalidação explícita** | Em repouso, zero desenhos. Cada redesenho passa a ter uma causa nomeada | Exige declarar as três dependências implícitas; um esquecimento vira quadro desatualizado na tela |
+
+### Decisão
+
+**Invalidação explícita.** As fontes de redesenho são:
+
+| Fonte | Mecanismo |
+|---|---|
+| Quadro de vídeo apresentado | `requestVideoFrameCallback` — inclui o quadro que chega depois de uma busca com o vídeo pausado |
+| Overlays, seleção, fundo 9:16, trechos | assinatura do `textArtStore` |
+| Entrada e saída da exportação | assinatura do `exportStore`, **só na mudança de `status`** — o progresso muda dezenas de vezes e não altera o desenho |
+| Imagem de overlay carregada | `subscribeImageLoads`, acrescentado ao `drawOverlay` |
+| Guias apagadas no `mouseup` | `requestRedraw()`, devolvido pelo hook e passado ao `useCanvasInteraction` |
+| Mídia carregada | `requestRedraw()` no `onload` / `loadedmetadata` |
+
+Os pedidos são coalescidos em um `requestAnimationFrame`: várias mudanças no mesmo quadro
+produzem um desenho só.
+
+**Um único laço sobrevive**, e é declarado como tal: imagem estática *com* overlay animado. Ali
+o tempo do desenho vem do relógio de parede percorrendo o trecho, e não existe evento a assinar.
+O desenho se reagenda a si mesmo enquanto essa condição valer, e para quando ela deixa de valer.
+
+O risco assumido é o de um redesenho esquecido — algo que muda e não avisa. Ele foi trocado pelo
+custo que o laço cobrava o tempo todo, e cada fonte da tabela acima tem um teste que a nomeia
+(T144). O teste que dá o critério é o oposto: com vídeo pausado e nada selecionado, o número de
+desenhos após o primeiro é **zero**.
+
+---
+
+## DT-026 — A linha de tempo termina no último quadro de vídeo, não na duração do contêiner
+
+**Data:** 2026-07-28
+**Status:** Decidida
+
+### Contexto
+
+Defeito relatado em uso: o trecho exportado ficava errado nos segundos finais.
+
+`openMediaInput` obtinha a duração da fonte com `input.computeDuration()`, que — como a própria
+documentação do `mediabunny` diz — "must check all tracks" e devolve o **máximo entre elas**. Em
+arquivo de câmera ou de gravação de tela, a trilha de áudio quase nunca termina no mesmo
+instante que a imagem; sobra um rabo de áudio de alguns décimos a alguns segundos.
+
+Esse máximo era o que `normalizeSegments` usava para limitar os trechos. Um trecho marcado até o
+fim do vídeo — que é o que a barra de posição oferece, já que `<video>.duration` também reporta a
+duração do contêiner — ficava mais longo que a imagem disponível. `exportClipVideo` então pedia
+quadros para instantes que a faixa de vídeo não cobre, e a saída ganhava segundos a mais no fim
+**com o último quadro congelado**.
+
+Reproduzido com uma fixture de 4 s de vídeo e 6 s de áudio: o clipe saía com 150 quadros em vez
+de 100 (T149).
+
+### Decisão
+
+`MediaInput.duration` passa a ser `videoTrack.computeDuration()` — o instante do último pacote da
+faixa de **vídeo**. É o limite do que faz sentido exportar: além dele não há imagem, e um clipe
+de vídeo cujo fim não tem imagem não está certo em nenhuma leitura.
+
+Como consequência, o áudio também é cortado no mesmo ponto (`exportClipAudio` recebe a mesma
+linha de tempo), o que mantém as duas faixas coerentes. E um trecho marcado inteiramente dentro
+da cauda só de áudio passa a ser recusado com `TrechoVazio` em vez de gerar um arquivo sem
+imagem.
+
+### Duas correções que vieram junto
+
+**`passthroughComposer` não limpa mais o canvas quando não há quadro.** Ele fazia
+`ctx.clearRect(...)`, e canvas limpo é transparente — o codificador grava transparente como
+**preto**. Era o único ponto do pipeline capaz de transformar "não tenho quadro para este
+instante" em tela preta. Agora o canvas fica como está, repetindo o último quadro desenhado:
+repetir é o pior caso aceitável, pintar preto não é.
+
+**`exportClip` reporta os quadros escritos, não os planejados.** `frames` e `duration` vinham de
+`timeline.totalFrames`; passam a vir do retorno de `exportClipVideo`. Se a saída encurtar por
+qualquer motivo, o metadado acompanha em vez de descrever a intenção.
+
+### O que a investigação NÃO confirmou
+
+O relato mencionava tela **preta**, e nenhuma das duas reproduções produziu preto — as duas
+produziram o último quadro **congelado**. O motivo apareceu na investigação: `samples(início, fim)`
+do `mediabunny` recua até o keyframe anterior e continua entregando os quadros finais mesmo com
+o início pedido além do fim do vídeo, de modo que o compositor quase nunca recebe `null` com uma
+fonte real.
+
+A explicação pelo "último quadro escuro" foi **descartada** pelo relato seguinte: o vídeo de
+origem não tinha nenhum quadro preto. O que veio junto foi a pista certa — fps fracionário — e
+levou ao DT-027.
+
+---
+
+## DT-027 — O quadro da fonte é escolhido por proximidade, não por "o último que começou"
+
+**Data:** 2026-07-28
+**Status:** Decidida
+
+### Contexto
+
+Segunda rodada do defeito relatado em uso, com a informação que faltava: o vídeo de origem não
+tinha quadro preto nenhum, o tamanho da saída estava correto, e a suspeita do usuário era **fps
+fracionário — 29,97 em vez de 30**. A suspeita estava certa.
+
+`exportClipVideo` escolhia, para cada instante de saída, *o último quadro da fonte cujo início
+não passou dele* — o quadro que estaria na tela naquele momento. O critério é correto quando as
+duas grades de tempo coincidem. Elas não coincidem:
+
+- o **contêiner arredonda** os instantes da fonte (o WebM, para milissegundos inteiros);
+- `sourceTime` avança em passos de `1/fps` **exatos**, com o fps estimado da própria fonte.
+
+A 29,97 fps o passo é 33,3667 ms e os quadros da fonte estão em 0, 33, 67, 100, 133, 167 ms. O
+instante de saída 2 cai em 66,73 ms — **0,27 ms antes** do quadro 2, que está em 67. Pelo critério
+antigo isso significa "o quadro 2 ainda não começou", e a saída repetia o quadro 1. O quadro 2
+era descartado logo depois.
+
+Medido com uma fixture de 100 quadros a 29,97 fps, a saída era:
+
+```
+0 1 1 3 4 4 6 6 7 9 9 10 12 12 14 14 15 17 17 18 20 20 21 23 23 25 25 26 ...
+```
+
+Um terço duplicado, um terço perdido — trepidação visível, num arquivo com duração e cadência
+perfeitas. O defeito é invisível para todo teste que só olhe timestamps.
+
+### Decisão
+
+O quadro escolhido passa a ser o **mais próximo** do instante pedido, e não o último que começou
+antes dele. Com a mesma fixture, a saída passa a ser `0 1 2 3 … 99` — cópia quadro a quadro.
+
+Duas sutilezas que o critério precisa respeitar:
+
+- **Empate fica com o quadro anterior.** É o que está na tela no instante pedido, e é o que
+  preserva o corte exato nas bordas do trecho, verificado por T108 e T111.
+- **A comparação leva folga de 1 µs.** Num empate exato, `0,1 − 0,08` sai maior que `0,12 − 0,1`
+  em ponto flutuante, e sem a folga o desempate cairia para o lado errado — foi o que o teste do
+  T118 pegou na primeira tentativa.
+
+De quebra, o critério novo elimina o único caminho que restava para tela preta: com `current`
+ainda nulo a distância é `Infinity`, então o primeiro quadro que chega é sempre aceito. Antes,
+um trecho cujo primeiro quadro tivesse instante maior que o início pedido deixava `current` nulo
+e o compositor pintava preto.
+
+### Por que não foi pego antes
+
+As fixtures dos T108–T114 têm **25 fps**. O passo é 40 ms exatos, cai redondo na grade de
+milissegundos do WebM, e as duas grades coincidem quadro a quadro — o defeito não tem como
+aparecer. É o mesmo ponto cego que escondeu o desvio de cadência de 1 ms até a medição do T148:
+25 fps é a única taxa comum em que nada disso se manifesta. A fixture a 29,97 fps
+(`cfr-2997fps.webm`) existe agora justamente para cobrir esse ponto cego, no T150.
+
+---
+
+## DT-028 — A pré-escuta do trecho para pelo relógio de quadro, e o painel de exportação desceu para baixo da lista
+
+**Data:** 2026-07-28
+**Status:** Decidida
+
+### Contexto
+
+Dois pedidos de interface sobre a mesma lista de trechos:
+
+1. cada trecho precisa mostrar a **duração** e oferecer um botão que **reproduz só ele**;
+2. o painel de exportação precisa sair do lado direito e ficar **abaixo dos trechos**, sempre
+   visível — sem o botão "Trechos" que o escondia.
+
+### Decisão
+
+**A parada da pré-escuta mora fora do React** (`useSegmentPlayback`). Tocar um trecho é buscar o
+início, mandar tocar e parar no fim; o "parar no fim" assina o `TimeSource` do controlador — o
+mesmo `requestVideoFrameCallback` que move a barra (DT-020) — em vez de um `setTimeout` calculado
+sobre a duração. Um temporizador erraria por tudo que a reprodução real faz: buffer, mudança de
+velocidade, quadro atrasado.
+
+A assinatura **só existe enquanto há trecho tocando**. Parado, o relógio continua batendo de 30 a
+60 vezes por segundo sem ninguém escutando, e o custo medido pelo T145 continua sendo zero.
+
+**O trecho em reprodução é guardado por valor, não por índice.** A lista é renormalizada a cada
+inserção — ordena e funde sobreposições (DT-024) —, então um índice guardado passaria a apontar
+para outro trecho. Guardado por valor, o trecho que foi fundido simplesmente deixa de casar com
+qualquer linha, e nenhuma linha fica destacada por engano.
+
+**O `isPlaying` sozinho não serve para detectar "pausou por fora".** Ele ainda é `false` no
+instante do clique — o evento `play` chega alguns milissegundos depois. Sem uma marca de "já
+começou", a reprodução se cancelaria antes de começar.
+
+**O rodapé saiu de dentro da caixa rolante dos trechos.** A caixa tem altura máxima e rola; a
+lista cresce sem limite. Com o rodapé dentro dela, "sempre visível" duraria até o quarto trecho
+marcado e o botão de exportar sumiria abaixo da dobra. Fora dela, a lista rola e os controles
+ficam. O TextArt herda a mesma mudança, com a mesma justificativa.
+
+**O vídeo do Frame Extractor cedeu altura: 45vh → 35vh.** O painel de exportação ocupa espaço
+vertical que antes estava na coluna da direita. Sem essa cessão, a coluna central (que tem
+`overflow: hidden`) cortaria a grade de quadros a zero — e, em telas curtas, os próprios controles
+de exportação.
+
+### Consequências
+
+- `SegmentEditor` recebe `playback` **opcional**. Ausente, a lista traz só o botão de remover: é o
+  caso da imagem estática do TextArt (T129a), que tem linha de tempo e trechos mas não tem vídeo
+  para tocar.
+- O botão "Trechos" deixou de existir. Os testes de ponta a ponta que o clicavam para abrir a
+  seção (T096, T097, T099, T100–T103, T148 e a rede do clip-export) perderam esse passo.
+
+---
+
+## DT-029 — Resolução de saída no TextArt: os overlays vivem no espaço do canvas de edição
+
+**Data:** 2026-07-28
+**Status:** Decidida
+
+### Contexto
+
+O TextArt exportava sempre na resolução do canvas de edição. O comentário no `ExportControls`
+dizia por quê, e estava certo:
+
+> A resolução é a do canvas de edição: as coordenadas dos overlays são as dele, e qualquer outra
+> escala deslocaria todo mundo.
+
+O pedido é oferecer a mesma escolha de resolução que o Frame Extractor tem. Só que ali a
+exportação é uma cópia: o codificador redimensiona o quadro e acabou. Aqui existe uma segunda
+camada — texto, emoji e imagem — posicionada em pixels do canvas de edição, com `fontSize`,
+`strokeWidth` e deslocamento de sombra também em pixels dele.
+
+### Decisão
+
+O compositor passa a receber o **espaço de edição** (`designSize`) além das dimensões de saída, e
+aplica `ctx.scale(width/designWidth, height/designHeight)` **em volta do desenho dos overlays** —
+nunca em volta do quadro de fundo, que já é desenhado nas dimensões da saída.
+
+Escalar a transformação, e não cada propriedade, é o que mantém a correção: `fontSize`,
+`strokeWidth`, offset e raio de sombra acompanham juntos, sem lista de campos a manter
+sincronizada. Um overlay rotacionado continua correto porque a rotação acontece dentro da escala.
+
+Sem `designSize`, o compositor assume que a saída **é** o espaço de edição — que é exatamente o
+comportamento anterior. A mudança é aditiva.
+
+`recommendedBitrate` saiu de `features/frame-extractor/utils` para `shared/utils`: as duas
+ferramentas passam a ajustar o bitrate ao escolher a resolução, e uma ferramenta importando o
+utilitário da outra seria pior que movê-lo.
+
+### O que a escala NÃO conserta
+
+Reduzir a resolução reduz a qualidade do texto de verdade — um contorno de 2 px em 1080p vira
+1,3 px em 720p e serrilha. A escolha continua sendo do usuário, e o `title` do seletor avisa que
+é redimensionamento, não reconstrução. O caminho para texto nítido em resolução alta é editar
+num canvas maior, não exportar maior.
+
+---
+
+## DT-030 — O centro do workspace ocupa 9 colunas, não 8
+
+**Data:** 2026-07-28
+**Status:** Decidida
+
+O `WorkspacePanels` dividia a tela em 8/4. O centro é onde a mídia aparece — vídeo, canvas de
+edição, grade de quadros — e é o que se quer maior; o painel lateral é uma coluna de controles
+(botões, selects, sliders), que cabe em menos espaço sem quebrar linha. Passou para 9/3.
+
+Em telas abaixo de `xl` nada muda: as duas colunas já eram `col-12` e empilham.
+
+Vale para as três ferramentas, porque a casca é uma só. O painel lateral do TextArt é o mais
+carregado (formulários de overlay) e é o teste real da mudança: em 1920 px ele passa de 640 para
+480 px, e os campos continuam cabendo.

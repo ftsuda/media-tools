@@ -5,7 +5,7 @@ const INITIAL = {
   overlays: [],
   selectedOverlayId: null,
   segments: [],
-  recordingState: 'idle' as const,
+  stillDuration: 10,
   blurredBgMode: false,
 }
 
@@ -32,8 +32,8 @@ describe('textArtStore — estado inicial', () => {
     expect(useTextArtStore.getState().selectedOverlayId).toBeNull())
   it('segments inicial é array vazio', () =>
     expect(useTextArtStore.getState().segments).toHaveLength(0))
-  it('recordingState inicial é idle', () =>
-    expect(useTextArtStore.getState().recordingState).toBe('idle'))
+  it('stillDuration inicial é a duração padrão da imagem', () =>
+    expect(useTextArtStore.getState().stillDuration).toBe(10))
 })
 
 describe('textArtStore — CRUD de overlays', () => {
@@ -95,10 +95,14 @@ describe('textArtStore — segmentos', () => {
     expect(useTextArtStore.getState().segments[0]).toEqual({ start: 1, end: 5 })
   })
 
-  it('updateSegment modifica o segmento pelo índice', () => {
+  // T139 — a fatia compartilhada normaliza ao adicionar; `updateSegment`
+  // deixou de existir porque a lista é reordenada e fundida a cada inserção,
+  // e um índice guardado de antes deixaria de apontar para o mesmo trecho
+  it('a lista sai ordenada e sem sobreposição', () => {
+    useTextArtStore.getState().addSegment({ start: 6, end: 8 })
     useTextArtStore.getState().addSegment({ start: 1, end: 5 })
-    useTextArtStore.getState().updateSegment(0, { start: 2, end: 8 })
-    expect(useTextArtStore.getState().segments[0]).toEqual({ start: 2, end: 8 })
+    useTextArtStore.getState().addSegment({ start: 4, end: 7 })
+    expect(useTextArtStore.getState().segments).toEqual([{ start: 1, end: 8 }])
   })
 
   it('removeSegment elimina o segmento pelo índice', () => {
@@ -134,23 +138,31 @@ describe('textArtStore — blurredBgMode', () => {
   })
 })
 
-describe('textArtStore — recordingState e clearAll', () => {
+describe('textArtStore — duração da imagem e clearAll (T129a)', () => {
   beforeEach(() => useTextArtStore.setState(INITIAL))
 
-  it('setRecordingState atualiza o estado de gravação', () => {
-    useTextArtStore.getState().setRecordingState('recording')
-    expect(useTextArtStore.getState().recordingState).toBe('recording')
+  it('setStillDuration atualiza a linha de tempo declarada', () => {
+    useTextArtStore.getState().setStillDuration(4.5)
+    expect(useTextArtStore.getState().stillDuration).toBe(4.5)
   })
 
-  it('clearAll redefine overlays, segmentos e recordingState', () => {
+  it('duração negativa ou inválida vira zero, não quebra a linha de tempo', () => {
+    useTextArtStore.getState().setStillDuration(-3)
+    expect(useTextArtStore.getState().stillDuration).toBe(0)
+
+    useTextArtStore.getState().setStillDuration(NaN)
+    expect(useTextArtStore.getState().stillDuration).toBe(0)
+  })
+
+  it('clearAll redefine overlays, segmentos e a duração da imagem', () => {
     useTextArtStore.getState().addOverlay(sampleTextOverlay())
     useTextArtStore.getState().addSegment({ start: 1, end: 5 })
-    useTextArtStore.getState().setRecordingState('recording')
+    useTextArtStore.getState().setStillDuration(30)
     useTextArtStore.getState().clearAll()
     const s = useTextArtStore.getState()
     expect(s.overlays).toHaveLength(0)
     expect(s.segments).toHaveLength(0)
-    expect(s.recordingState).toBe('idle')
+    expect(s.stillDuration).toBe(10)
     expect(s.selectedOverlayId).toBeNull()
   })
 })

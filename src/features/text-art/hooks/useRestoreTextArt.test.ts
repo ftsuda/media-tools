@@ -22,7 +22,7 @@ vi.mock('../../../shared/services/indexedDBService', () => ({
 }))
 
 beforeEach(async () => {
-  useTextArtStore.setState({ overlays: [], selectedOverlayId: null, segments: [], recordingState: 'idle' })
+  useTextArtStore.setState({ overlays: [], selectedOverlayId: null, segments: [] })
   const { indexedDBService } = await import('../../../shared/services/indexedDBService')
   vi.mocked(indexedDBService.get).mockImplementation(async (_store, key) => {
     if (key === 'current' && _store === 'overlays') return MOCK_OVERLAYS

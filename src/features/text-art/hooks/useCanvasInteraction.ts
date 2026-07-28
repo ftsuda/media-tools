@@ -82,6 +82,12 @@ export function useCanvasInteraction(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   guidesRef?: RefObject<SnapGuide[]>,
   boundsRef?: RefObject<OverlayBoundsMap>,
+  /**
+   * T144 — Pedido de redesenho. Arrastar já redesenha, porque cada movimento
+   * escreve no store; soltar o mouse não escreve em nada, e sem este aviso as
+   * guias ficariam na tela até a próxima mudança.
+   */
+  onRedraw?: () => void,
 ) {
   const dragging = useRef<DragState | null>(null)
 
@@ -205,8 +211,10 @@ export function useCanvasInteraction(
     }
 
     function onMouseUp() {
+      const hadGuides = (guidesRef?.current?.length ?? 0) > 0
       if (guidesRef) guidesRef.current = []
       dragging.current = null
+      if (hadGuides) onRedraw?.()
     }
 
     function onKeyDown(e: KeyboardEvent) {

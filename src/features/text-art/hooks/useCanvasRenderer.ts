@@ -1,8 +1,11 @@
-import { useRef, useEffect } from 'react'
+import { useRef, useEffect, useCallback } from 'react'
 import type { RefObject } from 'react'
 import type { MediaInfo } from '../../../shared/hooks/useMediaLoader'
 import { useTextArtStore } from '../store/textArtStore'
-import { drawOverlay, getLoadedImage } from '../utils/drawOverlay'
+import { useExportStore } from '../../../shared/stores/exportStore'
+import { drawOverlay, getLoadedImage, subscribeImageLoads } from '../utils/drawOverlay'
+import { drawBlurredBg, mediaDrawable, portraitSize } from '../utils/drawBlurredBg'
+import { stillPreviewTime } from '../utils/stillTimeline'
 import { getHandlePositions, ROTATION_OFFSET } from './useOverlayHandles'
 import type { SnapGuide } from './useSnapGuides'
 import type { Overlay } from '../../../types'
@@ -12,6 +15,17 @@ export type OverlayBoundsMap = Map<string, OverlayBounds>
 
 export interface UseCanvasRendererReturn {
   canvasRef: RefObject<HTMLCanvasElement | null>
+  /**
+   * Mídia carregada (`<img>` ou `<video>`). A exportação de imagem estática
+   * precisa dela para desenhar o mesmo quadro N vezes (T129).
+   */
+  mediaRef: RefObject<HTMLImageElement | HTMLVideoElement | null>
+  /**
+   * Pede um redesenho a quem mudou algo que o desenho lê e que não passa por
+   * store nenhum — hoje só as guias de alinhamento, apagadas no `mouseup`
+   * (T144). Coalescido: várias chamadas no mesmo quadro produzem um desenho.
+   */
+  requestRedraw: () => void
 }
 
 // Re-export so other modules don't need to import from drawOverlay directly
@@ -117,44 +131,6 @@ function getMediaNativeDimensions(
   return { mW: media.naturalWidth, mH: media.naturalHeight }
 }
 
-// Draws blurred background + dark overlay + centered foreground for 9:16 portrait preset.
-function drawBlurredBg(
-  ctx: CanvasRenderingContext2D,
-  media: HTMLImageElement | HTMLVideoElement,
-  canvas: HTMLCanvasElement,
-): void {
-  const { mW, mH } = getMediaNativeDimensions(media)
-  if (mW === 0 || mH === 0) return
-
-  // Background: cover-fill the canvas with the media frame, blurred
-  const bgScale = Math.max(canvas.width / mW, canvas.height / mH)
-  const bgW = mW * bgScale
-  const bgH = mH * bgScale
-
-  ctx.save()
-  ctx.filter = 'blur(24px)'
-  ctx.drawImage(media as CanvasImageSource, (canvas.width - bgW) / 2, (canvas.height - bgH) / 2, bgW, bgH)
-  ctx.restore()
-
-  // Dark overlay to improve contrast against the foreground
-  ctx.save()
-  ctx.fillStyle = 'rgba(0,0,0,0.4)'
-  ctx.fillRect(0, 0, canvas.width, canvas.height)
-  ctx.restore()
-
-  // Foreground: contain-fit centered
-  const fgScale = Math.min(canvas.width / mW, canvas.height / mH)
-  const fgW = mW * fgScale
-  const fgH = mH * fgScale
-  ctx.drawImage(
-    media as CanvasImageSource,
-    (canvas.width - fgW) / 2,
-    (canvas.height - fgH) / 2,
-    fgW,
-    fgH,
-  )
-}
-
 function drawGuides(
   ctx: CanvasRenderingContext2D,
   guides: SnapGuide[],
@@ -190,6 +166,17 @@ export function useCanvasRenderer(
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const mediaElRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null)
   const rafRef = useRef(0)
+  const drawRef = useRef<() => void>(() => {})
+
+  // Um desenho por quadro, no máximo. `drawRef` é lido só na hora de desenhar,
+  // o que mantém esta função estável — ela é entregue a quem chama o hook.
+  const requestRedraw = useCallback(() => {
+    if (rafRef.current) return
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0
+      drawRef.current()
+    })
+  }, [])
 
   useEffect(() => {
     if (!info) return
@@ -203,6 +190,7 @@ export function useCanvasRenderer(
           canvas.width = img.naturalWidth
           canvas.height = img.naturalHeight
         }
+        requestRedraw()
       }
       img.src = info.url
     } else if (videoRef?.current) {
@@ -214,11 +202,22 @@ export function useCanvasRenderer(
           canvas.width = video.videoWidth
           canvas.height = video.videoHeight
         }
+        requestRedraw()
       }
       if (video.readyState >= 1) {
         apply()
       } else {
         video.addEventListener('loadedmetadata', apply, { once: true })
+      }
+      // `loadedmetadata` traz as dimensões, não os pixels: desenhar aí ainda
+      // pinta um quadro vazio. Antes o laço redesenhava até os dados chegarem;
+      // agora o primeiro quadro decodificado é quem avisa (T144)
+      video.addEventListener('loadeddata', requestRedraw)
+      video.addEventListener('seeked', requestRedraw)
+      return () => {
+        video.removeEventListener('loadedmetadata', apply)
+        video.removeEventListener('loadeddata', requestRedraw)
+        video.removeEventListener('seeked', requestRedraw)
       }
     } else {
       const video = document.createElement('video')
@@ -232,39 +231,35 @@ export function useCanvasRenderer(
           canvas.height = video.videoHeight
         }
       }
+      // Este vídeo nunca é reproduzido: só há quadro a desenhar quando os
+      // dados chegam, e é aí que vale pedir o desenho
+      video.onloadeddata = requestRedraw
     }
-  }, [info, videoRef])
+  }, [info, videoRef, requestRedraw])
 
   useEffect(() => {
     if (!info) return
 
+    const isStill = info.type === 'image'
+
     function render() {
       const canvas = canvasRef.current
       const media = mediaElRef.current
-      if (!canvas) {
-        rafRef.current = requestAnimationFrame(render)
-        return
-      }
+      if (!canvas) return
       const ctx = canvas.getContext('2d')
-      if (!ctx) {
-        rafRef.current = requestAnimationFrame(render)
-        return
-      }
+      if (!ctx) return
 
-      const { overlays, selectedOverlayId, recordingState, blurredBgMode } =
+      const { overlays, selectedOverlayId, blurredBgMode, segments, stillDuration } =
         useTextArtStore.getState()
+      const exportStatus = useExportStore.getState().status
 
       // Sync canvas dimensions: 9:16 portrait when blurredBgMode, native otherwise
       if (media) {
         const { mW, mH } = getMediaNativeDimensions(media)
         if (mW > 0 && mH > 0) {
-          let targetW = mW
-          let targetH = mH
-          if (blurredBgMode) {
-            // Long side becomes the canvas height; width is forced to strict 9:16
-            targetH = Math.max(mW, mH)
-            targetW = Math.round(targetH * 9 / 16)
-          }
+          const { width: targetW, height: targetH } = blurredBgMode
+            ? portraitSize(mW, mH)
+            : { width: mW, height: mH }
           if (canvas.width !== targetW || canvas.height !== targetH) {
             canvas.width = targetW
             canvas.height = targetH
@@ -276,21 +271,25 @@ export function useCanvasRenderer(
 
       if (media) {
         if (blurredBgMode) {
-          drawBlurredBg(ctx, media, canvas)
+          drawBlurredBg(ctx, mediaDrawable(media), canvas.width, canvas.height)
         } else {
           ctx.drawImage(media as CanvasImageSource, 0, 0, canvas.width, canvas.height)
         }
       }
+      // O tempo dos overlays é o da FONTE. Com vídeo, é a posição do vídeo;
+      // com imagem estática, é o trecho declarado percorrido em laço — o
+      // mesmo intervalo que a exportação percorre, e não mais um contador de
+      // tempo de parede que só cresce (T129b)
       const videoTime =
         media && 'currentTime' in media
           ? (media as HTMLVideoElement).currentTime
-          : performance.now() / 1000
+          : stillPreviewTime(performance.now() / 1000, segments, stillDuration)
       for (const overlay of overlays) {
         drawOverlay(ctx, overlay, videoTime)
       }
 
-      // Snap guides and selection box are hidden while recording
-      if (recordingState === 'idle') {
+      // Guias e caixa de seleção somem durante a exportação
+      if (exportStatus !== 'exporting') {
         if (guidesRef?.current?.length) {
           drawGuides(ctx, guidesRef.current, canvas)
         }
@@ -300,15 +299,54 @@ export function useCanvasRenderer(
         }
       }
 
-      rafRef.current = requestAnimationFrame(render)
+      // O único desenho que ainda se auto-alimenta: sobre imagem estática o
+      // tempo dos overlays vem do relógio, não da mídia, então nada avisaria
+      // que a próxima fase da animação chegou. Sem overlay animado, para.
+      if (isStill && overlays.some((o) => o.animation)) requestRedraw()
     }
 
-    rafRef.current = requestAnimationFrame(render)
+    drawRef.current = render
+
+    // T144 — as fontes de invalidação. Fora delas, nada muda no que é
+    // desenhado, e desenhar de novo seria repetir o mesmo quadro.
+    const unsubscribeOverlays = useTextArtStore.subscribe(requestRedraw)
+    const unsubscribeExport = useExportStore.subscribe((state, prev) => {
+      // O progresso muda dezenas de vezes durante a exportação e não altera o
+      // desenho; só a entrada e a saída de `exporting` escondem a seleção
+      if (state.status !== prev.status) requestRedraw()
+    })
+    const unsubscribeImages = subscribeImageLoads(requestRedraw)
+
+    // Vídeo: um desenho por quadro apresentado — inclusive o quadro que chega
+    // depois de uma busca com o vídeo pausado (DT-020)
+    const video = isStill ? null : (videoRef?.current ?? null)
+    let cancelled = false
+    let frameHandle = 0
+    if (video?.requestVideoFrameCallback) {
+      const onFrame = () => {
+        if (cancelled) return
+        render()
+        frameHandle = video.requestVideoFrameCallback(onFrame)
+      }
+      frameHandle = video.requestVideoFrameCallback(onFrame)
+    }
+
+    requestRedraw()
 
     return () => {
-      cancelAnimationFrame(rafRef.current)
+      cancelled = true
+      unsubscribeOverlays()
+      unsubscribeExport()
+      unsubscribeImages()
+      if (frameHandle && video?.cancelVideoFrameCallback) {
+        video.cancelVideoFrameCallback(frameHandle)
+      }
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current)
+        rafRef.current = 0
+      }
     }
-  }, [info, guidesRef, boundsRef])
+  }, [info, videoRef, guidesRef, boundsRef, requestRedraw])
 
-  return { canvasRef }
+  return { canvasRef, mediaRef: mediaElRef, requestRedraw }
 }

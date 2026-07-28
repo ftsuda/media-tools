@@ -34,7 +34,7 @@ function makeCanvasRef(w = 800, h = 600) {
 }
 
 beforeEach(() => {
-  useTextArtStore.setState({ overlays: [], selectedOverlayId: null, segments: [], recordingState: 'idle' })
+  useTextArtStore.setState({ overlays: [], selectedOverlayId: null, segments: [] })
 })
 
 describe('useCanvasInteraction', () => {
