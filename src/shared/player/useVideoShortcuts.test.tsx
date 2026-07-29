@@ -32,15 +32,19 @@ function press(key: string, target: EventTarget = window) {
 
 let controller: VideoController
 let handlers: {
-  markSegment: ReturnType<typeof vi.fn>
-  markStart: ReturnType<typeof vi.fn>
-  markEnd: ReturnType<typeof vi.fn>
+  markSegment: ReturnType<typeof vi.fn<(time: number) => void>>
+  markStart: ReturnType<typeof vi.fn<(time: number) => void>>
+  markEnd: ReturnType<typeof vi.fn<(time: number) => void>>
 }
 
 beforeEach(() => {
   useExportStore.getState().reset()
   controller = makeController({ duration: 12 })
-  handlers = { markSegment: vi.fn(), markStart: vi.fn(), markEnd: vi.fn() }
+  handlers = {
+    markSegment: vi.fn<(time: number) => void>(),
+    markStart: vi.fn<(time: number) => void>(),
+    markEnd: vi.fn<(time: number) => void>(),
+  }
   render(<Harness controller={controller} handlers={handlers} />)
 })
 

@@ -103,6 +103,24 @@ describe('frameExtractorStore — seleção múltipla para ZIP', () => {
     expect(useFrameExtractorStore.getState().checkedIds).toEqual([])
   })
 
+  // T166 — com o X na miniatura, remover o frame selecionado virou rotina
+  it('removeFrame limpa a seleção quando o removido era o selecionado', () => {
+    useFrameExtractorStore.getState().addFrame({ time: 1, dataUrl: 'd1', source: 'auto' })
+    useFrameExtractorStore.getState().addFrame({ time: 2, dataUrl: 'd2', source: 'auto' })
+    const [primeiro, segundo] = useFrameExtractorStore.getState().frames
+    useFrameExtractorStore.getState().selectFrame(primeiro!.id)
+
+    useFrameExtractorStore.getState().removeFrame(primeiro!.id)
+    expect(useFrameExtractorStore.getState().selectedFrameId).toBeNull()
+
+    // Remover outro não mexe na seleção
+    useFrameExtractorStore.getState().selectFrame(segundo!.id)
+    useFrameExtractorStore.getState().addFrame({ time: 3, dataUrl: 'd3', source: 'auto' })
+    const terceiro = useFrameExtractorStore.getState().frames.find((f) => f.time === 3)!
+    useFrameExtractorStore.getState().removeFrame(terceiro.id)
+    expect(useFrameExtractorStore.getState().selectedFrameId).toBe(segundo!.id)
+  })
+
   it('removeFrame também desmarca o frame removido', () => {
     useFrameExtractorStore.getState().addFrame({ time: 1, dataUrl: 'd1', source: 'auto' })
     const id = useFrameExtractorStore.getState().frames[0]!.id

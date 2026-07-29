@@ -35,6 +35,21 @@ caminho alternativo — a decisão e o motivo estão em
 botão de exportar vem desabilitado com o motivo, em vez de falhar no meio do
 trabalho.
 
+## Captura de frames
+
+A captura manual pega o quadro que está na tela. A **extração automática** distribui N
+quadros pela linha de tempo — e, se houver trechos marcados, a linha de tempo **são os
+trechos**: o resto do vídeo não é sequer visitado. Sem trecho marcado, vale o vídeo
+inteiro.
+
+`Início %` e `Fim %` valem sobre esse mesmo alcance, não sobre o arquivo: com dois
+trechos marcados, "dos 20% aos 80%" quer dizer do tempo marcado. E `Frames` é o
+**total**, repartido na proporção da duração de cada trecho — dois trechos e 10 quadros
+dão 10 quadros, não 20.
+
+Cada miniatura tem um **X** que a remove da lista, um checkbox para escolher o que entra
+no ZIP, e clicar nela a seleciona para baixar ou mandar às outras ferramentas.
+
 ## Exportação de trechos
 
 Este é o fluxo que o segundo ciclo de desenvolvimento reescreveu por inteiro. Antes,

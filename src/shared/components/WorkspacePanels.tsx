@@ -34,10 +34,16 @@ export function WorkspacePanels({
         <div className="row g-2 h-100">
           {/* 9/3, e não 8/4: o centro é onde o vídeo, o canvas e a grade de
               quadros aparecem; o painel lateral é uma coluna de controles, que
-              cabe em menos espaço sem quebrar */}
+              cabe em menos espaço sem quebrar.
+
+              As duas colunas rolam por conta própria. Antes o centro era
+              `overflow: hidden`: o que não coubesse na altura da janela era
+              cortado sem aviso, e rolar o painel de controles não ajudava a
+              alcançá-lo. São dois eixos independentes — mexer em um não move o
+              outro. */}
           <div
-            className="col-12 col-xl-9 d-flex flex-column"
-            style={{ minHeight: 0, overflow: 'hidden' }}
+            className="col-12 col-xl-9 d-flex flex-column overflow-auto"
+            style={{ minHeight: 0 }}
           >
             {center}
           </div>

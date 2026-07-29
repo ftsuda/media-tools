@@ -1,5 +1,6 @@
 import { useState, type RefObject } from 'react'
 import { useAutoExtraction } from '../hooks/useAutoExtraction'
+import { useFrameExtractorStore } from '../store/frameExtractorStore'
 
 interface ExtractionControlsProps {
   videoRef: RefObject<HTMLVideoElement | null>
@@ -10,6 +11,9 @@ export function ExtractionControls({ videoRef }: ExtractionControlsProps) {
   const [startPct, setStartPct] = useState(0)
   const [endPct, setEndPct] = useState(100)
   const { extract, isExtracting, progress } = useAutoExtraction(videoRef)
+  // Só para dizer ao usuário o que a extração vai cobrir — quem lê os trechos
+  // de verdade é o hook, no momento da extração
+  const segmentCount = useFrameExtractorStore((s) => s.segments.length)
 
   function handleExtract() {
     extract({ count, startPct, endPct })
@@ -32,7 +36,9 @@ export function ExtractionControls({ videoRef }: ExtractionControlsProps) {
       </label>
 
       <label className="d-flex flex-column gap-1 small">
-        <span>Início %</span>
+        <span title="Porcentagem do que será extraído — do vídeo, ou dos trechos marcados">
+          Início %
+        </span>
         <input
           type="number"
           className="form-control form-control-sm"
@@ -46,7 +52,9 @@ export function ExtractionControls({ videoRef }: ExtractionControlsProps) {
       </label>
 
       <label className="d-flex flex-column gap-1 small">
-        <span>Fim %</span>
+        <span title="Porcentagem do que será extraído — do vídeo, ou dos trechos marcados">
+          Fim %
+        </span>
         <input
           type="number"
           className="form-control form-control-sm"
@@ -68,6 +76,12 @@ export function ExtractionControls({ videoRef }: ExtractionControlsProps) {
       >
         {isExtracting ? 'Extraindo…' : 'Extrair'}
       </button>
+
+      <p className="small text-secondary mb-0 w-100" role="status">
+        {segmentCount > 0
+          ? `Os quadros saem só dos ${segmentCount} trecho(s) marcado(s) — o resto do vídeo é ignorado.`
+          : 'Sem trecho marcado, os quadros saem do vídeo inteiro.'}
+      </p>
 
       {isExtracting && (
         <div className="w-100 mt-1" role="progressbar" aria-label="Progresso de extração" aria-valuenow={progress} aria-valuemax={count}>

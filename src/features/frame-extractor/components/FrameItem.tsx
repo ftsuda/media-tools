@@ -8,9 +8,19 @@ interface FrameItemProps {
   size?: { width: number; height: number }
   isChecked?: boolean
   onToggleCheck?: (id: string) => void
+  /** Remove o frame da lista. Ausente, o botão não aparece. */
+  onRemove?: (id: string) => void
 }
 
-export function FrameItem({ frame, isSelected, onClick, size, isChecked = false, onToggleCheck }: FrameItemProps) {
+export function FrameItem({
+  frame,
+  isSelected,
+  onClick,
+  size,
+  isChecked = false,
+  onToggleCheck,
+  onRemove,
+}: FrameItemProps) {
   const w = size?.width ?? 120
   const h = size?.height ?? 68
   return (
@@ -24,6 +34,21 @@ export function FrameItem({ frame, isSelected, onClick, size, isChecked = false,
           aria-label={`Selecionar frame em ${formatTime(frame.time)} para o ZIP`}
           onChange={() => onToggleCheck(frame.id)}
         />
+      )}
+
+      {/* Fora do botão da miniatura: botão dentro de botão não é HTML válido,
+          e o clique aqui não pode também selecionar o frame que vai sumir */}
+      {onRemove && (
+        <button
+          type="button"
+          className="btn btn-sm btn-danger position-absolute d-flex align-items-center justify-content-center p-0"
+          style={{ top: 4, right: 4, zIndex: 1, width: 20, height: 20, lineHeight: 1 }}
+          aria-label={`Remover frame em ${formatTime(frame.time)}`}
+          title="Remover este frame da lista"
+          onClick={() => onRemove(frame.id)}
+        >
+          <i className="fa-solid fa-xmark" aria-hidden="true" style={{ fontSize: 11 }} />
+        </button>
       )}
       <button
         type="button"

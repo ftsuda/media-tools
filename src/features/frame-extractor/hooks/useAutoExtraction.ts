@@ -1,12 +1,9 @@
 import { useState, useCallback, type RefObject } from 'react'
 import { useCaptureFrame } from './useCaptureFrame'
 import { useFrameExtractorStore } from '../store/frameExtractorStore'
+import { extractionTimes, type ExtractionRange } from '../utils/extractionTimes'
 
-export interface AutoExtractionOptions {
-  count: number
-  startPct: number
-  endPct: number
-}
+export type AutoExtractionOptions = ExtractionRange
 
 export function useAutoExtraction(videoRef: RefObject<HTMLVideoElement | null>) {
   const [isExtracting, setIsExtracting] = useState(false)
@@ -15,21 +12,19 @@ export function useAutoExtraction(videoRef: RefObject<HTMLVideoElement | null>) 
   const { captureFrame } = useCaptureFrame(videoRef)
 
   const extract = useCallback(
-    async ({ count, startPct, endPct }: AutoExtractionOptions) => {
+    async (range: AutoExtractionOptions) => {
       const video = videoRef.current
       if (!video || isExtracting) return
 
       setIsExtracting(true)
       setProgress(0)
 
-      const duration = video.duration
-      const startTime = (duration * startPct) / 100
-      const endTime = (duration * endPct) / 100
-      const step = count <= 1 ? 0 : (endTime - startTime) / (count - 1)
+      // Lido no momento da extração, e não por seletor: o hook não precisa
+      // re-renderizar a cada trecho marcado para enxergar a lista atual
+      const { segments } = useFrameExtractorStore.getState()
+      const times = extractionTimes(segments, video.duration, range)
 
-      for (let i = 0; i < count; i++) {
-        const time = startTime + step * i
-
+      for (const [i, time] of times.entries()) {
         await new Promise<void>((resolve) => {
           const onSeeked = () => {
             video.removeEventListener('seeked', onSeeked)

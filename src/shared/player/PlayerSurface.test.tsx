@@ -45,6 +45,24 @@ describe('PlayerSurface', () => {
     expect(screen.getByLabelText('Canvas de edição')).toBeInTheDocument()
   })
 
+  // T155 — a superfície crescia para toda a sobra da coluna, empurrando os
+  // controles para o rodapé da janela com um vazio no meio
+  it('modo canvas: a superfície não estica além do conteúdo', () => {
+    render(
+      withPlayer(
+        makeController(),
+        <PlayerSurface surface="canvas">
+          <canvas aria-label="Canvas de edição" />
+        </PlayerSurface>,
+      ),
+    )
+    const surface = screen.getByLabelText('Canvas de edição').parentElement!
+    expect(surface).not.toHaveClass('flex-grow-1')
+    expect(surface).toHaveClass('flex-shrink-0')
+    // Continua rolando: com zoom o canvas fica maior que a coluna
+    expect(surface).toHaveClass('overflow-auto')
+  })
+
   it('aponta o src recebido do controlador', () => {
     render(withPlayer(makeController({ url: 'blob:xyz' }), <PlayerSurface />))
     expect(screen.getByLabelText('Vídeo')).toHaveAttribute('src', 'blob:xyz')

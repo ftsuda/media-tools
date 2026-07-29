@@ -47,6 +47,18 @@ describe('WorkspacePanels', () => {
     expect(screen.getByRole('complementary')).toHaveClass('col-xl-3')
   })
 
+  // T156 — as duas colunas rolam por conta própria. O centro era
+  // `overflow: hidden`: o que não coubesse era cortado, e rolar o painel de
+  // controles não ajudava a alcançá-lo
+  it('cada coluna rola por conta própria', () => {
+    render(<WorkspacePanels center={<div>centro</div>} side={<div />} />)
+
+    const center = screen.getByText('centro').parentElement!
+    expect(center).toHaveClass('overflow-auto')
+    expect(center).not.toHaveStyle({ overflow: 'hidden' })
+    expect(screen.getByRole('complementary')).toHaveClass('overflow-auto')
+  })
+
   it('renderiza a toolbar quando informada', () => {
     render(
       <WorkspacePanels

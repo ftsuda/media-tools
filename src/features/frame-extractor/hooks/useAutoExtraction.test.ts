@@ -34,7 +34,7 @@ function makeVideoRef(duration = 100) {
 }
 
 beforeEach(() => {
-  useFrameExtractorStore.setState({ frames: [], selectedFrameId: null })
+  useFrameExtractorStore.setState({ frames: [], selectedFrameId: null, segments: [] })
 })
 
 describe('useAutoExtraction', () => {
@@ -85,6 +85,37 @@ describe('useAutoExtraction', () => {
 
     // After extraction, progress equals count
     expect(result.current.progress).toBe(3)
+  })
+
+  // T165 — com trechos marcados, eles são a linha de tempo da extração
+  it('com trechos marcados, os frames saem só de dentro deles', async () => {
+    useFrameExtractorStore.setState({
+      segments: [{ start: 10, end: 20 }, { start: 80, end: 90 }],
+    })
+    const ref = makeVideoRef(100)
+    const { result } = renderHook(() => useAutoExtraction(ref))
+
+    await act(async () => {
+      await result.current.extract({ count: 5, startPct: 0, endPct: 100 })
+    })
+
+    const times = useFrameExtractorStore.getState().frames.map((f) => f.time)
+    expect(times).toEqual([10, 15, 20, 85, 90])
+    // O miolo do vídeo, fora dos trechos, não foi visitado
+    expect(times.some((t) => t > 20 && t < 80)).toBe(false)
+  })
+
+  it('marcar um trecho depois de montar o hook já vale na extração seguinte', async () => {
+    const ref = makeVideoRef(100)
+    const { result } = renderHook(() => useAutoExtraction(ref))
+
+    // O hook lê os trechos no momento da extração, não por seletor
+    useFrameExtractorStore.setState({ segments: [{ start: 40, end: 44 }] })
+    await act(async () => {
+      await result.current.extract({ count: 3, startPct: 0, endPct: 100 })
+    })
+
+    expect(useFrameExtractorStore.getState().frames.map((f) => f.time)).toEqual([40, 42, 44])
   })
 
   it('isExtracting é false após conclusão', async () => {

@@ -154,8 +154,11 @@ export function FrameExtractorPage() {
             </div>
           )}
 
-          {/* Frame grid — scrollable, fills remaining space */}
-          <div className="flex-grow-1 overflow-auto mt-2" style={{ minHeight: 0 }}>
+          {/* A grade ocupa a sobra, mas nunca some: com o painel de exportação
+              agora acima dela, `minHeight: 0` a espremia a zero em janela curta
+              — e, sem altura, não havia o que rolar. Com um piso, ela
+              transborda e quem rola é a coluna. */}
+          <div className="flex-grow-1 overflow-auto mt-2" style={{ minHeight: 220 }}>
             <FrameGrid
               isExtracting={isExtracting}
               extractionCount={progress}

@@ -16,6 +16,7 @@ export function FrameGrid({ isExtracting = false, extractionCount = 0, thumbnail
   const selectFrame = useFrameExtractorStore((s) => s.selectFrame)
   const checkedIds = useFrameExtractorStore((s) => s.checkedIds)
   const toggleChecked = useFrameExtractorStore((s) => s.toggleChecked)
+  const removeFrame = useFrameExtractorStore((s) => s.removeFrame)
 
   const thumbW = Math.round(BASE_W * thumbnailScale)
   const thumbH = Math.round(BASE_H * thumbnailScale)
@@ -34,6 +35,7 @@ export function FrameGrid({ isExtracting = false, extractionCount = 0, thumbnail
             size={size}
             isChecked={checkedIds.includes(frame.id)}
             onToggleCheck={toggleChecked}
+            onRemove={removeFrame}
           />
         </div>
       ))}

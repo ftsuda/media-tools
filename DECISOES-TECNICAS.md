@@ -843,3 +843,67 @@ Em telas abaixo de `xl` nada muda: as duas colunas já eram `col-12` e empilham.
 Vale para as três ferramentas, porque a casca é uma só. O painel lateral do TextArt é o mais
 carregado (formulários de overlay) e é o teste real da mudança: em 1920 px ele passa de 640 para
 480 px, e os campos continuam cabendo.
+
+---
+
+## DT-031 — O canvas do TextArt cresce até a coluna, e a superfície não estica
+
+**Data:** 2026-07-28
+**Status:** Decidida
+
+### Contexto
+
+Na tela do TextArt o canvas aparecia no tamanho do arquivo, encostado no canto, com a largura da
+coluna sobrando ao lado — e um vazio enorme entre ele e a barra de posição, que ficava colada no
+rodapé da janela.
+
+Duas causas independentes, que se somavam:
+
+1. **`max-width` só sabe encolher.** O canvas usava `max-width: 100%` com `max-height: 100%`.
+   Uma mídia menor que a coluna fica no tamanho do arquivo: `max-*` nunca amplia.
+2. **A superfície esticava.** No modo `canvas`, o `PlayerSurface` envolvia o canvas em um
+   `flex-grow-1`, que tomava toda a sobra vertical da coluna. Os controles eram empurrados para
+   baixo dessa sobra, e o vazio aparecia entre o canvas e eles.
+
+### Decisão
+
+**Tamanho:** com zoom 1, a largura passa a ser `min(100%, calc(altura-máxima × proporção))` com
+`height: auto`. O primeiro termo ocupa a coluna; o segundo impede a altura de estourar quando a
+mídia é larga. A proporção é a **intrínseca** — largura/altura do bitmap —, medida junto com o
+tamanho exibido pelo mesmo `ResizeObserver` que já existia.
+
+`height: auto` é o que garante que não há distorção: o navegador deriva a altura da resolução do
+bitmap. A alternativa óbvia — `width: 100%; height: 100%; object-fit: contain` — teria
+letterbox dentro da caixa do elemento, e o mapeamento de ponteiro do `useCanvasInteraction`
+(`clientX → coordenada do canvas`, por `getBoundingClientRect`) passaria a errar pelo tamanho da
+tarja. Arrastar overlay quebraria.
+
+A **resolução do canvas não muda** — e portanto a da exportação também não. Isto é só o tamanho na
+tela. O preço é que uma mídia pequena aparece ampliada e mais macia; é o que "caber na coluna"
+significa, e o zoom continua disponível para ver pixel a pixel.
+
+**Superfície:** deixa de crescer (`flex-shrink-0`), e os controles voltam a ficar logo abaixo do
+canvas. O `overflow-auto` fica: com zoom, o canvas passa a ser maior que a coluna.
+
+O zoom continua partindo do tamanho **exibido**, não da resolução do arquivo — ampliar é ampliar
+o que está na tela.
+
+---
+
+## DT-032 — As duas colunas do workspace rolam por conta própria
+
+**Data:** 2026-07-28
+**Status:** Decidida
+
+A coluna central era `overflow: hidden`. Enquanto ela só tinha o player e a grade, isso bastava —
+a grade tem rolagem própria. Com o painel de exportação descendo para dentro dela (DT-028), o
+conteúdo passou a poder ultrapassar a altura da janela, e o que sobrava era **cortado sem aviso**:
+não havia como alcançá-lo, e rolar o painel de controles ao lado não ajudava, porque é outro eixo.
+
+Agora as duas colunas são `overflow-auto`. São dois eixos independentes: mexer em um não move o
+outro, e nenhum conteúdo fica inalcançável.
+
+No Frame Extractor a grade de quadros ganhou um piso de altura junto (`minHeight: 220`). Com
+`minHeight: 0` ela era espremida a zero em janela curta — e um elemento de altura zero com
+`overflow-auto` não tem o que rolar, ele simplesmente some. Com o piso, ela transborda a coluna, e
+quem rola é a coluna.

@@ -34,8 +34,18 @@ export function PlayerSurface({ surface = 'video', maxHeight, children }: Player
 
   return (
     <>
+      {/*
+        A superfície ocupa a altura do próprio conteúdo, e não toda a sobra da
+        coluna. Enquanto ela crescia, os controles eram empurrados para o rodapé
+        da janela e sobrava um vazio entre eles e o canvas; agora vêm logo
+        abaixo. O `overflow-auto` continua servindo ao zoom, em que o canvas
+        fica maior que a coluna.
+      */}
       {hidden && children && (
-        <div className="flex-grow-1 overflow-auto" style={{ minHeight: 0 }}>
+        <div
+          className="d-flex justify-content-center overflow-auto flex-shrink-0"
+          style={{ minHeight: 0 }}
+        >
           {children}
         </div>
       )}

@@ -374,7 +374,8 @@ código.
 
 Pedidos de uso, depois do ciclo fechado: conferir o corte **antes** de exportar, não ter de abrir
 um painel para chegar aos controles de exportação, escolher a resolução de saída também no
-TextArt e dar mais largura à mídia na tela.
+TextArt e dar mais largura à mídia na tela — com os controles perto dela, e não no rodapé da
+janela.
 
 | ID | Task | Testes | Status |
 |---|---|---|---|
@@ -382,6 +383,10 @@ TextArt e dar mais largura à mídia na tela.
 | T152 | Painel de exportação do Frame Extractor desce do painel lateral para baixo da lista de trechos, sempre visível; o botão "Trechos" que o escondia deixa de existir | RTL: trechos e exportação presentes sem abrir nada, e o botão some | ☑ |
 | T153 | Exportação do TextArt oferece resolução de saída (Original/480p/720p/1080p), com os overlays escalados para o novo tamanho e o bitrate acompanhando | Vitest: escala do compositor (3 casos) + `ExportControls` (3); E2E: 480p sai 854×480 com o overlay no lugar | ☑ |
 | T154 | Painel central do workspace passa de 8 para 9 colunas | RTL: `col-xl-9` no centro e `col-xl-3` no painel | ☑ |
+| T155 | Canvas do TextArt ocupa a largura da coluna e a superfície para de esticar — os controles voltam para junto do player | Vitest: `canvasDisplayStyle` (6 casos); RTL: superfície sem `flex-grow-1` | ☑ |
+| T156 | As duas colunas do workspace rolam por conta própria, em vez de o centro cortar o que não cabe | RTL: `overflow-auto` nas duas | ☑ |
+| T165 | Extração automática cobre só os trechos marcados; sem trecho, o vídeo inteiro | Vitest: `extractionTimes` (9 casos) + `useAutoExtraction` (2); E2E: trecho de 0 a 0,5 s numa fixture de 2 s não captura nada além dele | ☑ |
+| T166 | Botão X em cada miniatura para remover o frame da lista | RTL: `FrameItem` (2 casos), `FrameGrid` (2), store (1); E2E: capturar → X → grade vazia | ☑ |
 
 Arquivo novo: `src/shared/player/useSegmentPlayback.ts`; `recommendedBitrate` mudou de
 `features/frame-extractor/utils` para `shared/utils` — as duas ferramentas passam a usá-lo.
@@ -402,6 +407,71 @@ Decisões em [DECISOES-TECNICAS.md](DECISOES-TECNICAS.md) (DT-028, DT-029, DT-03
 | `designSize` ausente no compositor | Assume que a saída **é** o espaço de edição | Mantém o comportamento anterior intacto: a mudança é aditiva, e o Frame Extractor (que não tem overlays) não precisa saber que ela existe |
 | Fixture vazia do `MediaRecorder` (D15) | Regravar até 3 vezes e falhar com mensagem própria, em vez de escrever 0 byte | O gravador é a única parte do setup que depende de tempo real. Escrever o arquivo vazio empurra a falha para o teste, que a relata como se fosse do código sob teste |
 | Duração do trecho no T151 | 1,5 s, e não 0,5 s | A asserção de "está tocando" precisa caber na janela de reprodução: com quatro workers disputando CPU, meio segundo acaba antes de a asserção rodar |
+| Como o canvas cresce | `width: min(100%, calc(altura-máx × proporção))` com `height: auto` | `object-fit: contain` deixaria tarja dentro da caixa do elemento, e o mapeamento de ponteiro do `useCanvasInteraction` erraria pelo tamanho dela — arrastar overlay quebraria (DT-031) |
+| Piso de altura da grade de quadros | `minHeight: 220`, não 0 | Um elemento espremido a zero com `overflow-auto` não tem o que rolar: ele some. Com piso, ele transborda e quem rola é a coluna |
+| Repartição dos quadros entre os trechos | `count` é o **total**, repartido na proporção da duração de cada trecho | É a mesma leitura que a exportação faz (DT-017): a linha de tempo é a concatenação dos trechos. "10 quadros" com dois trechos marcados dá 10 quadros, não 20 — e o trecho três vezes maior leva três vezes mais |
+| Significado de `Início %` / `Fim %` com trechos | Passam a valer sobre o tempo **marcado**, não sobre o arquivo | "Dos 20% aos 80%" quer dizer do que será extraído. Sobre o arquivo, as duas porcentagens poderiam cair inteiras num buraco entre trechos e não extrair nada |
+| Quem lê os trechos na extração | `getState()` no momento da extração, não por seletor | O hook não precisa re-renderizar a cada trecho marcado para enxergar a lista atual. Quem assina por seletor é só o aviso na tela |
+| Posição do X na miniatura | Fora do botão da miniatura, no canto superior direito | Botão dentro de botão não é HTML válido, e o clique no X não pode também selecionar o frame que vai sumir |
+
+---
+
+## FASE 16 — Recorte espacial na exportação de trechos ☐ *planejada*
+
+Hoje o trecho exportado é sempre o quadro inteiro. A ideia é marcar também **um retângulo**:
+sai só aquela região, pelo tempo dos trechos já marcados.
+
+O que já existe hoje é o recorte de **um quadro só**, e sem código nenhum: Frame Extractor →
+capturar frame → **Enviar para CropLab** → arrastar o retângulo → baixar. É por isso que o
+CropLab aceita apenas `image/*`. O que falta é o recorte valer para o **vídeo**.
+
+**O núcleo já aceita.** O `exportClip` recebe `outputSize` (resolução exata da saída) e
+`composer` (quem desenha cada quadro decodificado no canvas de saída) — juntos, são exatamente um
+recorte. Nada disto toca o decodificador, o áudio, os timestamps ou a emenda entre trechos; e
+recortar é menos pixel para codificar, então tende a ser mais **rápido** que a exportação normal.
+
+O detalhe que decide a implementação: `DrawableFrame.draw(ctx, dx, dy, dw, dh)` expõe só o
+destino — não tem retângulo de origem, ao contrário do `drawImage` de 9 argumentos que o CropLab
+usa com imagem. O contorno é desenhar o quadro **inteiro** deslocado para as coordenadas negativas
+do canto do recorte: o que cai fora do canvas é descartado pelo próprio canvas. O mesmo
+deslocamento escala junto quando se quer recortar **e** redimensionar (`−sx·k, −sy·k` com
+`W·k, H·k`).
+
+| ID | Task | Testes | Status |
+|---|---|---|---|
+| T157 | `cropComposer` em `shared/export`: recebe o retângulo normalizado e desenha o quadro deslocado, descartando o resto | Vitest com `ctx` falso, no molde de `overlayComposer.test.ts`: deslocamento correto, recorte + escala juntos, retângulo cheio equivalente ao `passthroughComposer` | ☐ |
+| T158 | Dimensões pares sem deslocar o recorte: `evenDimension` na saída **e** ajuste do retângulo de origem | Vitest: retângulo ímpar em qualquer borda continua enquadrando a mesma região, sem meio pixel de desvio | ☐ |
+| T159 | Fatia de seleção (`createCropSelectionSlice`) nos moldes do `segmentsSlice` (T139), para cada ferramenta ter a sua sem compartilhar estado | Vitest: normalização, limites 0–1, modo quadrado; o `cropStore` do CropLab passa a espalhar a fatia sem mudar de comportamento | ☐ |
+| T160 | Hooks de seleção (`useCropSelection`, `useResizeHandles`, `useCropNudge`, `useTouchCrop`) e o `CropCanvas` movidos para `shared/` | Refactor puro: os testes existentes do CropLab seguem verdes sem alteração | ☐ |
+| T161 | Retângulo desenhado sobre o player do Frame Extractor, com arrastar, redimensionar e limpar `[canvas]` | Vitest nos hooks + E2E do resultado visual | ☐ |
+| T162 | Ligar na exportação: `outputSize` vem do recorte, `composer` é o `cropComposer`, bitrate recomendado recalculado para a área nova | RTL: o recorte marcado chega ao núcleo em `outputSize` e o bitrate acompanha | ☐ |
+| T163 | Decidir e implementar o comportamento do GIF com recorte marcado `[e2e]` | E2E: ou o GIF sai recortado, ou o botão explica por que não | ☐ |
+| T164 | `README` e `DECISOES-TECNICAS.md` com o recorte e seus limites | Revisão manual | ☐ |
+
+**Dependências novas: nenhuma.** Tudo sai do que já está no `package.json`.
+
+### Decisões a tomar antes de começar
+
+| Ponto | Proposta | Motivo |
+|---|---|---|
+| Retângulo fixo ou variável no tempo | **Fixo** para o trecho todo | Acompanhar um objeto que se move, ou mudar o enquadramento no meio, é a diferença entre uma fase e outro projeto. Nada impede acrescentar depois: o retângulo já entra normalizado |
+| Onde mora a interface | **Frame Extractor**, como mais um controle do painel de exportação | O player e os trechos já estão ali, e o recorte é só mais uma dimensão da saída. Ensinar o CropLab a aceitar vídeo duplicaria player, trechos e exportação num lugar que hoje não tem nada disso |
+| Coordenadas do retângulo | **Normalizadas (0–1)**, como o `cropStore` já faz | Independem da resolução: o mesmo retângulo vale para a pré-visualização e para a exportação, e sobrevive a trocar 1080p por 720p |
+| Ordem entre recorte e resolução de saída | Recorta **e depois** escala, numa passada só de `draw` | Duas passadas custariam um canvas intermediário por quadro. Os dois cabem no mesmo deslocamento negativo |
+| TextArt | **Fora do escopo** | Lá o recorte teria de compor com os overlays, que vivem no espaço do canvas de edição (DT-029) — é uma segunda escala sobre a primeira, e merece decisão própria |
+| Bitrate | Recalculado pela área do recorte | Manter 5 Mbps num recorte de um quarto da tela desperdiça arquivo. O `recommendedBitrate` já está em `shared/utils` desde a FASE 15 |
+
+### Critérios de aceite da fase
+
+1. Trecho exportado com recorte tem exatamente as dimensões do retângulo (pares), e o conteúdo é
+   o da região marcada — verificável pelos blocos de índice da fixture CFR: recortar a região que
+   os contém mantém `checkAllFramesReadable` verde; recortar fora dela os torna ilegíveis, e é
+   essa diferença que prova que a região certa foi levada.
+2. Cadência, duração declarada e corte no quadro continuam nos mesmos limites dos T108–T114 — o
+   recorte não pode mexer em nada de tempo.
+3. Áudio inalterado: recortar a imagem não toca na faixa de áudio.
+4. Sem retângulo marcado, o arquivo gerado é **byte a byte** o mesmo de hoje.
+5. `vitest run`, `playwright test` e `tsc -b` verdes.
 
 ---
 
@@ -414,8 +484,9 @@ Decisões em [DECISOES-TECNICAS.md](DECISOES-TECNICAS.md) (DT-028, DT-029, DT-03
 | 12 — Integração nas ferramentas | T125–T132, com T129a a T129c (11) ✅ |
 | 13 — Player unificado | T133–T143 (11) ✅ |
 | 14 — Pré-visualização e fechamento | T144–T148 (5) ✅ |
-| 15 — Ajustes de interface | T151–T154 (4) ✅ |
-| **Total** | **53 tasks** |
+| 15 — Ajustes de interface | T151–T156, T165–T166 (8) ✅ |
+| 16 — Recorte espacial na exportação | T157–T164 (8) ☐ planejada |
+| **Total** | **57 implementadas + 8 planejadas** |
 
 ---
 
@@ -427,11 +498,17 @@ FASE 10  (obrigatória primeiro — define o "Red" de tudo)
   → FASE 12 (integração; T108–T114 viram verdes aqui)
   → FASE 13 (player unificado)
   → FASE 14 (desempenho e documentação)
+  → FASE 15 (ajustes de interface, já a partir do uso real)
+  → FASE 16 (recorte espacial — planejada)
 ```
 
 As FASES 11 e 13 são independentes entre si e podem ser feitas em paralelo por pessoas
 diferentes: a 11 não toca em componentes, a 13 não toca no pipeline de exportação. A
 FASE 12 depende das duas e é o ponto de encontro.
+
+Dentro da FASE 16 vale a mesma divisão: **T157–T158** são o núcleo (nenhum componente
+envolvido) e **T159–T161**, a interface (nenhuma linha de exportação). O ponto de encontro é o
+T162, e só ele depende dos dois lados.
 
 ## Critérios de aceite do ciclo
 

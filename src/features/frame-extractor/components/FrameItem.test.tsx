@@ -44,4 +44,24 @@ describe('FrameItem', () => {
     render(<FrameItem frame={frame} isSelected={true} onClick={() => {}} />)
     expect(screen.getByRole('button')).toHaveAttribute('aria-pressed', 'true')
   })
+
+  // T166 — remover um frame da lista
+  it('sem onRemove, não há botão de excluir', () => {
+    render(<FrameItem frame={frame} isSelected={false} onClick={() => {}} />)
+    expect(screen.queryByRole('button', { name: /remover frame/i })).toBeNull()
+  })
+
+  it('o X remove o frame e não o seleciona', () => {
+    const handleRemove = vi.fn()
+    const handleClick = vi.fn()
+    render(
+      <FrameItem frame={frame} isSelected={false} onClick={handleClick} onRemove={handleRemove} />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /remover frame em 00:05.500/i }))
+
+    expect(handleRemove).toHaveBeenCalledWith('f1')
+    // Selecionar o frame que está sumindo não faria sentido
+    expect(handleClick).not.toHaveBeenCalled()
+  })
 })

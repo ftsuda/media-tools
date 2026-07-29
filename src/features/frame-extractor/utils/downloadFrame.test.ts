@@ -24,7 +24,7 @@ function makeMockCanvas() {
 // Helper to mock Image with given dimensions and auto-fire onload
 function patchImage(naturalWidth: number, naturalHeight: number) {
   const OriginalImage = globalThis.Image
-  const MockImage = vi.fn().mockImplementation(() => {
+  const MockImage = vi.fn().mockImplementation(function () {
     const img: Partial<HTMLImageElement> & { _src?: string } = {
       naturalWidth,
       naturalHeight,

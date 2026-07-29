@@ -35,10 +35,14 @@ export const useFrameExtractorStore = create<FrameExtractorState>()((set, get) =
 
   selectFrame: (id) => set({ selectedFrameId: id }),
 
+  // A seleção também sai: apontar para um frame que não existe mais deixaria os
+  // botões de saída ligados a nada. Até o T166 `removeFrame` não tinha interface
+  // nenhuma, e isso nunca acontecia
   removeFrame: (id) =>
     set((state) => ({
       frames: state.frames.filter((f) => f.id !== id),
       checkedIds: state.checkedIds.filter((c) => c !== id),
+      selectedFrameId: state.selectedFrameId === id ? null : state.selectedFrameId,
     })),
 
   clearFrames: () => set({ frames: [], selectedFrameId: null, checkedIds: [] }),

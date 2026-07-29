@@ -1,6 +1,13 @@
 import { downloadBlob } from './download'
 
 describe('downloadBlob', () => {
+  beforeEach(() => {
+    // URL.createObjectURL/revokeObjectURL são mocks persistentes de src/test/setup.ts;
+    // vi.spyOn reaproveita essa mesma instância (não cria um wrapper novo), então o
+    // histórico de chamadas precisa ser limpo aqui para não vazar entre os testes.
+    vi.clearAllMocks()
+  })
+
   afterEach(() => {
     vi.restoreAllMocks()
   })

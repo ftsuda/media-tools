@@ -43,7 +43,28 @@ describe('FrameGrid', () => {
   it('clicar em um frame o seleciona no store', () => {
     useFrameExtractorStore.setState({ frames: sampleFrames, selectedFrameId: null })
     render(<FrameGrid />)
-    fireEvent.click(screen.getAllByRole('button')[0])
+    // Pelo nome, e não por posição: cada item tem também o botão de excluir
+    fireEvent.click(screen.getByRole('button', { name: 'Frame em 00:01.000' }))
     expect(useFrameExtractorStore.getState().selectedFrameId).toBe('f1')
+  })
+
+  // T166 — excluir um frame da lista
+  it('o X de um frame o remove do store, sem tocar nos outros', () => {
+    useFrameExtractorStore.setState({ frames: sampleFrames, selectedFrameId: null })
+    render(<FrameGrid />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover frame em 00:01.000' }))
+
+    expect(useFrameExtractorStore.getState().frames.map((f) => f.id)).toEqual(['f2'])
+    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+  })
+
+  it('remover o frame selecionado limpa a seleção', () => {
+    useFrameExtractorStore.setState({ frames: sampleFrames, selectedFrameId: 'f1' })
+    render(<FrameGrid />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover frame em 00:01.000' }))
+
+    expect(useFrameExtractorStore.getState().selectedFrameId).toBeNull()
   })
 })

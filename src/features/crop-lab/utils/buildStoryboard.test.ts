@@ -5,7 +5,7 @@ vi.mock('../../../shared/utils/download', () => ({ downloadBlob: vi.fn() }))
 function patchImages(sizes: Array<{ w: number; h: number }>) {
   const OriginalImage = globalThis.Image
   let i = 0
-  globalThis.Image = vi.fn().mockImplementation(() => {
+  globalThis.Image = vi.fn().mockImplementation(function () {
     const size = sizes[i] ?? sizes[sizes.length - 1]!
     i++
     const img: Partial<HTMLImageElement> & { _src?: string } = {

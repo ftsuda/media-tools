@@ -130,7 +130,8 @@ test('T088 — upload vídeo → capturar frame manual → download', async ({ p
   // Frame should appear in the grid
   const frameList = page.getByRole('list', { name: /frames capturados/i })
   await expect(frameList).toBeVisible({ timeout: 8_000 })
-  const firstFrame = page.getByRole('button', { name: /frame em/i }).first()
+  // `^` para não casar com o "Remover frame em ..." da mesma miniatura (T166)
+  const firstFrame = page.getByRole('button', { name: /^frame em/i }).first()
   await expect(firstFrame).toBeVisible({ timeout: 5_000 })
 
   // Select the frame
@@ -164,11 +165,58 @@ test('T089 — extração automática (3 frames) → grid com 3 itens', async ({
   // Click extract
   await page.getByRole('button', { name: /extrair frames/i }).click()
 
-  // Wait for 3 frame buttons to appear (each frame is a button with "Frame em XX:XX.XXX")
-  await expect(page.getByRole('button', { name: /frame em/i })).toHaveCount(3, { timeout: 30_000 })
+  // Wait for 3 frame buttons to appear (each frame is a button with "Frame em XX:XX.XXX").
+  // A âncora `^` importa: cada miniatura tem também um "Remover frame em ..." (T166)
+  await expect(page.getByRole('button', { name: /^frame em/i })).toHaveCount(3, { timeout: 30_000 })
 
   // Verify list is visible
   await expect(page.getByRole('list', { name: /frames capturados/i })).toBeVisible()
+})
+
+// T165 — a extração automática passa a cobrir só os trechos marcados
+test('T165 — com trecho marcado, os frames extraídos saem só de dentro dele', async ({ page }) => {
+  await uploadVideo(page)
+  await page.waitForFunction(() => {
+    const v = document.querySelector('video')
+    return v !== null && v.readyState >= 2
+  }, { timeout: 10_000 }).catch(() => { /* segue mesmo assim */ })
+
+  // Marca 0 → 0,5 s numa fixture de 2 s: três quartos do vídeo ficam de fora
+  const startInput = page.getByRole('textbox', { name: /tempo de início do segmento/i })
+  await startInput.fill('0')
+  await startInput.press('Enter')
+  const endInput = page.getByRole('textbox', { name: /tempo de fim do segmento/i })
+  await endInput.fill('0.5')
+  await endInput.press('Enter')
+  await page.getByRole('button', { name: /adicionar segmento/i }).click()
+
+  await expect(page.getByRole('status').filter({ hasText: /só dos 1 trecho/i })).toBeVisible()
+
+  await page.getByRole('spinbutton', { name: /número de frames/i }).fill('3')
+  await page.getByRole('button', { name: /extrair frames/i }).click()
+  await expect(page.getByRole('button', { name: /^frame em/i })).toHaveCount(3, { timeout: 30_000 })
+
+  // Nenhum instante capturado passa do fim do trecho
+  const labels = await page.getByRole('button', { name: /^frame em/i }).evaluateAll((nodes) =>
+    nodes.map((n) => n.getAttribute('aria-label') ?? ''),
+  )
+  expect(labels).toHaveLength(3)
+  for (const label of labels) {
+    const time = label.replace(/^Frame em /i, '')
+    expect(time <= '00:00.500', `capturou ${time}, fora do trecho`).toBe(true)
+  }
+})
+
+// T166 — excluir um frame da lista pelo X da miniatura
+test('T166 — o X da miniatura remove o frame capturado', async ({ page }) => {
+  await uploadVideo(page)
+
+  await page.getByRole('button', { name: /capturar frame/i }).click()
+  await expect(page.getByRole('button', { name: /^frame em/i })).toHaveCount(1, { timeout: 15_000 })
+
+  await page.getByRole('button', { name: /^remover frame em/i }).first().click()
+
+  await expect(page.getByRole('button', { name: /^frame em/i })).toHaveCount(0)
 })
 
 // T151 — Pré-escuta do trecho marcado: o botão da própria linha toca do início

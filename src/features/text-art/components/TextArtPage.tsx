@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type CSSProperties } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { EmptyDropZone } from '../../../shared/components/EmptyDropZone'
 import { WorkspacePanels } from '../../../shared/components/WorkspacePanels'
 import { VideoPlayerProvider } from '../../../shared/player/VideoPlayerProvider'
@@ -23,9 +23,17 @@ import { TextOverlayForm } from './TextOverlayForm'
 import { ImageOverlayForm } from './ImageOverlayForm'
 import { EmojiOverlayForm } from './EmojiOverlayForm'
 import { EmojiPicker } from './EmojiPicker'
+import { canvasDisplayStyle } from '../utils/canvasDisplayStyle'
 import { saveFrame } from '../utils/saveFrame'
 import { getMediaSignature, persistTextArtMediaSignature } from '../utils/sessionMeta'
 import type { TextOverlay, ImageOverlay, EmojiOverlay } from '../../../types'
+
+/**
+ * Altura máxima do canvas com zoom 1. Precisa sobrar espaço na janela para a
+ * barra de posição, o transporte, os trechos e a exportação — todos abaixo dele
+ * na mesma coluna.
+ */
+const MAX_CANVAS_HEIGHT = '52vh'
 
 export function TextArtPage() {
   const [file, setFile] = useState<File | null>(() => {
@@ -36,6 +44,7 @@ export function TextArtPage() {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const { zoom, zoomIn, zoomOut, resetZoom, min: zoomMin, max: zoomMax } = useZoom()
   const [naturalFit, setNaturalFit] = useState({ w: 0, h: 0 })
+  const [canvasAspect, setCanvasAspect] = useState(0)
   const imageInputRef = useRef<HTMLInputElement>(null)
 
   const info = useMediaLoader(file)
@@ -89,14 +98,25 @@ export function TextArtPage() {
     resetZoom()
   }, [info, resetZoom])
 
-  // Track canvas natural CSS display size (only at zoom=1)
-  // Used to compute explicit dimensions when zoomed in
+  // Duas medidas do mesmo canvas, ambas atualizadas pelo mesmo observador:
+  //
+  // - `naturalFit`: o tamanho EXIBIDO com zoom 1. É a base do zoom — ampliar
+  //   parte do que está na tela, não da resolução do arquivo.
+  // - `canvasAspect`: a proporção INTRÍNSECA (largura/altura do bitmap). É o que
+  //   permite o canvas crescer até a largura da coluna sem distorcer; sem ela,
+  //   `max-width` só sabe encolher, e uma mídia menor que a coluna ficava
+  //   pequena no canto com o resto da largura sobrando.
   useEffect(() => {
-    if (zoom !== 1) return
     const canvas = canvasRef.current
     if (!canvas) return
     const update = () => {
-      if (canvas.offsetWidth > 0) {
+      if (canvas.width > 0 && canvas.height > 0) {
+        setCanvasAspect((prev) => {
+          const next = canvas.width / canvas.height
+          return prev === next ? prev : next
+        })
+      }
+      if (zoom === 1 && canvas.offsetWidth > 0) {
         setNaturalFit(prev =>
           prev.w === canvas.offsetWidth && prev.h === canvas.offsetHeight
             ? prev
@@ -108,7 +128,7 @@ export function TextArtPage() {
     const obs = new ResizeObserver(update)
     obs.observe(canvas)
     return () => obs.disconnect()
-  }, [zoom, canvasRef])
+  }, [zoom, canvasRef, info, blurredBgMode])
 
   function handleFile(f: File) {
     clearAll()
@@ -203,12 +223,12 @@ export function TextArtPage() {
     )
   }
 
-  // Canvas CSS style: at zoom=1 use maxWidth/maxHeight to fit container;
-  // at zoom>1 use explicit pixel dimensions for scrollable overflow
-  const canvasStyle: CSSProperties =
-    zoom === 1 || naturalFit.w === 0
-      ? { maxWidth: '100%', maxHeight: '100%', cursor: 'crosshair' }
-      : { width: naturalFit.w * zoom, height: naturalFit.h * zoom, cursor: 'crosshair' }
+  const canvasStyle = canvasDisplayStyle({
+    aspect: canvasAspect,
+    fit: naturalFit,
+    zoom,
+    maxHeight: MAX_CANVAS_HEIGHT,
+  })
 
   return (
     <VideoPlayerProvider controller={controller}>

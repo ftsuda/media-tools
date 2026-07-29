@@ -6,6 +6,8 @@ export { drawBlurredBg, mediaDrawable, frameDrawable, portraitSize } from './dra
 export type { BlurDrawable } from './drawBlurredBg'
 export { createOverlayComposer } from './overlayComposer'
 export type { OverlayComposerOptions } from './overlayComposer'
+export { canvasDisplayStyle } from './canvasDisplayStyle'
+export type { CanvasDisplayOptions } from './canvasDisplayStyle'
 export { stillPreviewTime } from './stillTimeline'
 export {
   toOverlayAnimation,
