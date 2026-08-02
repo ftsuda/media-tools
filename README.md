@@ -1,171 +1,240 @@
 # Media Tools
 
-Três ferramentas de mídia em um único app **React 19 + TypeScript + Vite**, rodando
-inteiramente no navegador — sem backend, sem upload, sem instalação.
+Three media tools in a single **React 19 + TypeScript + Vite** app, running entirely
+in the browser — no backend, no upload, no install.
 
-| Rota | Ferramenta | O que faz |
+| Route | Tool | What it does |
 |---|---|---|
-| `/frames` | **Frame Extractor** | Navega o vídeo quadro a quadro, captura frames como imagem e exporta trechos como vídeo ou GIF |
-| `/crop` | **CropLab** | Recorta e redimensiona imagens, com presets verticais e storyboard |
-| `/textart` | **TextArt** | Sobrepõe texto, emoji e imagens a uma foto ou vídeo, com animação, e exporta o resultado |
+| `/frames` | **Frame Extractor** | Steps through a video frame by frame, captures frames as images and exports segments as video or GIF |
+| `/crop` | **CropLab** | Crops and resizes images, with vertical presets, adjustments and a storyboard |
+| `/textart` | **TextArt** | Overlays text, emoji and images on a photo or video, with animation, and exports the result |
 
-O arquivo do usuário nunca sai da máquina: tudo — decodificação, composição e
-codificação — acontece na aba.
+The user's file never leaves the machine: everything — decoding, composition and
+encoding — happens in the tab.
 
-## Rodando
+## Running
 
 ```bash
 npm install
 npm run dev        # http://localhost:5173
 ```
 
-| Comando | O que faz |
+| Command | What it does |
 |---|---|
-| `npm run dev` | servidor de desenvolvimento |
-| `npm run build` | `tsc -b` + build de produção |
-| `npm test` | suíte unitária (Vitest + jsdom) |
-| `npm run test:e2e` | suíte E2E (Playwright, Chromium) |
-| `npm run typecheck` | só a verificação de tipos |
+| `npm run dev` | development server |
+| `npm run build` | `tsc -b` + production build |
+| `npm test` | unit suite (Vitest + jsdom) |
+| `npm run test:e2e` | E2E suite (Playwright, Chromium) |
+| `npm run typecheck` | type check only |
 
-**Navegadores-alvo: Chrome e Edge atualizados.** A exportação de vídeo depende de
+The E2E suite reuses whatever dev server is already listening on port 5173. If another
+project holds that port, the whole suite runs against the wrong app: use
+`E2E_PORT=5199 npm run test:e2e`. The performance measurements are skipped by default and
+only run with `PERF_E2E=1`.
+
+**Target browsers: up-to-date Chrome and Edge.** Video export depends on
 [WebCodecs](https://developer.mozilla.org/docs/Web/API/WebCodecs_API)
-(`VideoDecoder`/`VideoEncoder`) e o player usa `requestVideoFrameCallback`. Não há
-caminho alternativo — a decisão e o motivo estão em
-[DECISOES-TECNICAS.md](DECISOES-TECNICAS.md) (DT-021). Onde o WebCodecs falta, o
-botão de exportar vem desabilitado com o motivo, em vez de falhar no meio do
-trabalho.
+(`VideoDecoder`/`VideoEncoder`) and the player uses `requestVideoFrameCallback`. There is
+no fallback path — the decision and the reasoning are in
+[DECISOES-TECNICAS.md](DECISOES-TECNICAS.md) (DT-021). Where WebCodecs is missing, the
+export button comes up disabled with the reason, instead of failing halfway through the
+work.
 
-## Captura de frames
+## The workspace
 
-A captura manual pega o quadro que está na tela. A **extração automática** distribui N
-quadros pela linha de tempo — e, se houver trechos marcados, a linha de tempo **são os
-trechos**: o resto do vídeo não é sequer visitado. Sem trecho marcado, vale o vídeo
-inteiro.
+The three tools share a single window: a header with the tool switcher, a **session asset
+bin** on the left, and the tool itself on the right, split into a center column (the media)
+and a side panel (its controls). Both columns scroll on their own.
 
-`Início %` e `Fim %` valem sobre esse mesmo alcance, não sobre o arquivo: com dois
-trechos marcados, "dos 20% aos 80%" quer dizer do tempo marcado. E `Frames` é o
-**total**, repartido na proporção da duração de cada trecho — dois trechos e 10 quadros
-dão 10 quadros, não 20.
+- **Asset bin.** Every file you open, every frame you send to another tool and every crop you
+  generate lands in this list. From there you can open any of them in any compatible tool,
+  download it or drop it. The bin survives a reload — it is persisted in IndexedDB — and the
+  button in the header shows how many items are in it.
+- **Theme.** Light/dark toggle in the header, remembered in `localStorage` (dark is the
+  default).
+- **Zoom.** All three tools zoom their preview from 0.25× to 4× in 0.25 steps, with a reset
+  button. Zoom resets when you load new media.
+- **Drop zones.** Every tool accepts drag-and-drop or click-to-pick, and only takes what it
+  can handle: video for the Frame Extractor, images for CropLab, either for TextArt.
 
-Cada miniatura tem um **X** que a remove da lista, um checkbox para escolher o que entra
-no ZIP, e clicar nela a seleciona para baixar ou mandar às outras ferramentas.
+## Frame capture
 
-## Exportação de trechos
+Manual capture grabs the frame currently on screen. **Automatic extraction** spreads N frames
+over the timeline — and, if there are marked segments, the timeline **is those segments**:
+the rest of the video is never even visited. With no segment marked, the whole video counts.
 
-Este é o fluxo que o segundo ciclo de desenvolvimento reescreveu por inteiro. Antes,
-salvar um trecho significava **reproduzir** o vídeo e gravar a tela com
-`MediaRecorder`. O arquivo saía com engasgos, quadro congelado em cada emenda entre
-trechos e sem duração declarada — e piorava quando a máquina estava ocupada, porque a
-gravação competia com a interface pelo mesmo tempo real.
+`Start %` and `End %` apply to that same range, not to the file: with two segments marked,
+"from 20% to 80%" means of the marked time. And `Frames` is the **total**, split in
+proportion to each segment's duration — two segments and 10 frames give 10 frames, not 20.
 
-Hoje não há reprodução envolvida:
+Each thumbnail has an **X** that removes it from the list, a checkbox to choose what goes into
+the ZIP, and clicking it selects the frame to download or send to the other tools. Frames are
+captured as JPEG at quality 0.92, and the download can be resized to 320 / 640 / 1280 / 1920 px
+wide (or kept at the original size). The ZIP takes the checked frames — or all of them, when
+nothing is checked — named after the timestamp of each frame.
+
+## Segment export
+
+This is the flow the second development cycle rewrote entirely. Before, saving a segment meant
+**playing** the video and recording the screen with `MediaRecorder`. The file came out with
+stutters, a frozen frame at every seam between segments and no declared duration — and it got
+worse when the machine was busy, because the recording competed with the interface for the same
+real time.
+
+Today there is no playback involved:
 
 ```
-arquivo → demux (mediabunny) → decodifica só os trechos marcados
-        → compõe cada quadro no canvas de saída
-        → codifica com timestamps próprios → contêiner novo
+file → demux (mediabunny) → decode only the marked segments
+     → compose each frame onto the output canvas
+     → encode with its own timestamps → new container
 ```
 
-O que isso muda na prática:
+What that changes in practice:
 
-- **Corte exato no quadro.** O fim do trecho não depende mais do `timeupdate`, que o
-  Chrome dispara a cada ~250 ms.
-- **Cadência constante**, com desvio máximo de 1 ms entre quadros consecutivos.
-- **Sem congelamento nas emendas**: os timestamps são reescritos contínuos entre um
-  trecho e o seguinte.
-- **Duração declarada** no contêiner, e busca que funciona no player.
-- **A interface não entra no arquivo.** Travar a aba, trocar de aba ou minimizar a
-  janela não afeta o resultado — a exportação inteira roda fora do tempo real, e mais
-  rápido que ele.
-- **MP4/H.264 ou WebM/VP9** escritos direto pelo codificador, sem etapa de conversão.
+- **Frame-exact cuts.** The end of a segment no longer depends on `timeupdate`, which Chrome
+  fires about every 250 ms.
+- **Constant cadence**, with at most 1 ms of deviation between consecutive frames.
+- **No freeze at the seams**: timestamps are rewritten continuously from one segment to the next.
+- **Declared duration** in the container, and seeking that works in the player.
+- **The interface does not end up in the file.** Freezing the tab, switching tabs or minimizing
+  the window does not affect the result — the whole export runs outside real time, and faster
+  than it.
+- **MP4/H.264 or WebM/VP9** written directly by the encoder, with no conversion step.
 
-Os trechos são normalizados assim que entram na lista: ordenados, limitados à duração
-da mídia e com sobreposições fundidas. O que a lista mostra é o que o arquivo terá.
+Segments are normalized as soon as they enter the list: sorted, clamped to the media duration
+and with overlaps merged. What the list shows is what the file will contain.
 
-### Resolução de saída
+### Export options
 
-As duas ferramentas oferecem Original / 480p / 720p / 1080p, e o bitrate sugerido
-acompanha a escolha (o slider continua livre para ajuste fino).
+Both tools offer the same set: **bitrate** (2–25 Mbps), **no audio**, **output resolution**
+(Original / 480p / 720p / 1080p) and **container** (MP4/H.264 or WebM/VP9). The suggested
+bitrate follows the chosen resolution, and the slider stays free for fine tuning. Export shows
+real progress and can be cancelled; a failure is reported in place, with a typed message, and
+the keyboard stays inert until it finishes.
 
-No TextArt há uma sutileza: os overlays são posicionados em pixels do **canvas de
-edição** — posição, `fontSize`, contorno e sombra. Exportar em outra resolução escala a
-transformação em volta do desenho dos overlays, de modo que tudo acompanha junto e nada
-sai fora do lugar. O que a escala não faz é criar detalhe: reduzir a resolução serrilha
-o texto de verdade. Para texto nítido em resolução alta, edite num canvas maior.
+In TextArt there is a subtlety: overlays are positioned in pixels of the **editing canvas** —
+position, `fontSize`, stroke and shadow. Exporting at another resolution scales the transform
+around the overlay drawing, so everything follows along and nothing ends up out of place. What
+scaling cannot do is invent detail: reducing the resolution genuinely aliases the text. For
+crisp text at high resolution, edit on a larger canvas.
 
-### Marcando trechos
+The Frame Extractor also exports the marked segments as an **animated GIF** (10 fps, at most
+480 px wide). The GIF does not go through WebCodecs — it draws the `<video>` onto a canvas — so
+it stays available even when the export guard refuses the source codec.
 
-A barra de posição é única e mostra os trechos desenhados por cima. Marque com os
-botões do editor ("Marcar início" / "Marcar fim"), digitando os tempos, ou pelo
-teclado.
+### Marking segments
 
-Cada trecho da lista aparece como `início → fim (Duração: MM:SS.mmm)`, com um botão que
-**reproduz só aquele trecho** — busca o início, toca e para sozinho no fim — e outro que
-o remove. A pré-escuta serve para conferir o corte antes de exportar, e para de verdade
-no instante marcado: quem manda parar é o mesmo relógio de quadro apresentado que move a
-barra (`requestVideoFrameCallback`), não um temporizador.
+The position bar is a single one, with segments drawn on top of it. Mark them with the editor
+buttons ("Mark start" / "Mark end"), by typing the times in `MM:SS.mmm`, or with the keyboard.
 
-No Frame Extractor os controles de exportação ficam logo **abaixo** da lista de trechos,
-sempre visíveis — a lista rola dentro da própria caixa, e o botão de exportar não desce
-com ela.
+Each segment in the list shows as `start → end (Duration: MM:SS.mmm)`, with a button that
+**plays only that segment** — seeks to the start, plays and stops by itself at the end — and
+another that removes it. Previewing is there to check the cut before exporting, and it really
+does stop at the marked instant: what stops it is the same presented-frame clock that moves
+the bar (`requestVideoFrameCallback`), not a timer.
 
-## Atalhos de teclado
+In the Frame Extractor the export controls sit right **below** the segment list, always visible
+— the list scrolls inside its own box, and the export button does not scroll away with it.
 
-Valem nas duas ferramentas com linha de tempo (Frame Extractor e TextArt), e ficam
-**inteiramente inertes durante uma exportação** — uma seta no meio do trabalho não
-tem como estragá-lo.
+## Keyboard shortcuts
 
-| Tecla | Ação |
+These apply in both tools with a timeline (Frame Extractor and TextArt), and are **entirely
+inert during an export** — an arrow key in the middle of the work cannot ruin it.
+
+| Key | Action |
 |---|---|
-| `←` / `→` | quadro anterior / próximo (pausa o vídeo antes) |
-| `Espaço` | reproduzir / pausar |
-| `M` | marca o início; com o início já marcado, fecha o trecho |
-| `I` / `O` | marca início / fim na posição atual |
-| `Home` / `End` | ir ao começo / ao fim |
+| `←` / `→` | previous / next frame (pauses the video first) |
+| `Space` | play / pause |
+| `M` | marks the start; with the start already marked, closes the segment |
+| `I` / `O` | marks start / end at the current position |
+| `Home` / `End` | go to the beginning / to the end |
 
-Com o foco em um campo de texto os atalhos não disparam, exceto `←` e `→` sobre a
-própria barra de posição — que é onde a mão do usuário costuma estar ao procurar um
-trecho.
+With focus in a text field the shortcuts do not fire, except `←` and `→` over the position bar
+itself — which is where the user's hand usually is while hunting for a segment.
 
-## Passagem entre ferramentas
+CropLab has its own, since it has no video to step through:
 
-As ferramentas conversam sem passar pelo disco:
+| Key | Action |
+|---|---|
+| `←` `→` `↑` `↓` | nudges the selection by 1 px (10 px with `Shift`) |
+| `Ctrl`/`Cmd` + `Z` | undoes the selection change (a drag counts as one entry) |
 
-- Frame Extractor → **Enviar para CropLab / TextArt** manda o frame selecionado.
-- Frame Extractor → **Usar no TextArt** manda o vídeo *e* os trechos já marcados.
-- CropLab → **Enviar crop para TextArt**, ou adicionar ao storyboard.
+Besides the transport buttons (play/pause, reverse, ±1 frame, mute), the player exposes the
+current time and an **fps selector** — detected from the source, and adjustable when the
+detection does not match.
 
-O TextArt salva overlays e trechos automaticamente (IndexedDB) e os restaura quando a
-mesma mídia é reaberta.
+## CropLab
 
-## Estrutura
+The selection is drawn over the image with the mouse, the resize handles or touch, with a
+rule-of-thirds grid to guide the framing.
+
+- **Aspect presets**: 9:16, 4:5, 1:1 and 16:9, applied around the current center of the
+  selection.
+- **Output size**: exact width and height, or the 25% / 50% / 75% / 100% scale presets applied
+  to the cropped region.
+- **Image adjustments**: brightness, contrast and saturation (0–200%), applied both to the
+  preview and to the downloaded file, with a reset button.
+- **Storyboard**: each crop can be added to a gallery that survives changing images. Check what
+  you want and download a single file with the images side by side.
+
+## TextArt
+
+Text, emoji and image overlays over a photo or a video, each with position, rotation, opacity
+and scale, arranged in a layer list.
+
+- **Editing on canvas**: drag to move, handles to resize and rotate, and snap guides for the
+  canvas center, the canvas edges and alignment with other overlays.
+- **Animation**: fade in, fade out or blink, declared as "from second X to second Y" (blink
+  takes a cycle instead). The editor writes to the same animation model used by the export.
+- **Vertical 9:16 background**: centers the video on a vertical canvas with a blurred
+  background, for video only.
+- **Save frame**: the current canvas as PNG or JPEG, without the selection box.
+- **Still images have a timeline too**: an image has no duration of its own, so you declare one
+  ("Duration (s)") and mark segments over it exactly like a video. Exporting produces a real
+  video of that length, with the animation running.
+
+## Passing media between tools
+
+The tools talk to each other without going through disk:
+
+- Frame Extractor → **Send to CropLab / TextArt** sends the selected frame.
+- Frame Extractor → **Use in TextArt** sends the video *and* the segments already marked.
+- CropLab → **Send crop to TextArt**, or add it to the storyboard.
+- The asset bin opens any session item in any compatible tool.
+
+TextArt saves overlays and segments automatically (IndexedDB) and restores them when the same
+media is reopened.
+
+## Structure
 
 ```
 src/
-  app/            layout, rotas
+  app/            layout, routes, theme, asset bin
   features/
     frame-extractor/
     crop-lab/
     text-art/
   shared/
-    player/       player unificado: controlador, superfície, transporte,
-                  barra única, atalhos e fatia de trechos
-    export/       núcleo de exportação offline (sem React)
-    components/   hooks/  stores/  utils/
-  test/           verificadores de qualidade e utilidades de teste
-e2e/              Playwright + geração das fixtures determinísticas
+    player/       unified player: controller, surface, transport,
+                  single bar, shortcuts and segments slice
+    export/       offline export core (no React)
+    components/   hooks/  stores/  services/  utils/
+  test/           quality checkers and test utilities
+e2e/              Playwright + generation of the deterministic fixtures
 ```
 
-O `shared/player` é usado pelo Frame Extractor e pelo TextArt; a diferença entre os
-dois é configuração, não código. O `shared/export` não depende de React e é testado
-com fontes sintéticas.
+`shared/player` is used by both the Frame Extractor and TextArt; the difference between the two
+is configuration, not code. `shared/export` does not depend on React and is tested against
+synthetic sources.
 
-## Documentação
+## Documentation
 
-| Arquivo | Conteúdo |
+The documents below are written in Portuguese.
+
+| File | Contents |
 |---|---|
-| [DECISOES-TECNICAS.md](DECISOES-TECNICAS.md) | por que cada escolha estrutural foi feita, e o que foi descartado |
-| [TASKS.md](TASKS.md) | plano do ciclo atual: exportação offline e player unificado |
-| [ANALISE-FUNCIONALIDADES.md](ANALISE-FUNCIONALIDADES.md) | retrato dos três HTMLs standalone que deram origem ao app |
-| [SUGESTOES-FUNCIONALIDADES.md](SUGESTOES-FUNCIONALIDADES.md) | ideias ainda não implementadas |
-| [TASKS_OLD01.md](TASKS_OLD01.md) / [DECISOES-TECNICAS_OLD01.md](DECISOES-TECNICAS_OLD01.md) | ciclo anterior (migração dos HTMLs para React) |
+| [DECISOES-TECNICAS.md](DECISOES-TECNICAS.md) | why each structural choice was made, and what was discarded |
+| [TASKS.md](TASKS.md) | the current cycle: offline export, unified player, interface adjustments, and the planned spatial crop on export |
+| [ANALISE-FUNCIONALIDADES.md](ANALISE-FUNCIONALIDADES.md) | portrait of the three standalone HTML files the app grew out of |
+| [SUGESTOES-FUNCIONALIDADES.md](SUGESTOES-FUNCIONALIDADES.md) | ideas not implemented yet |
+| [TASKS_OLD01.md](TASKS_OLD01.md) / [DECISOES-TECNICAS_OLD01.md](DECISOES-TECNICAS_OLD01.md) | previous cycle (migrating the HTML files to React) |
