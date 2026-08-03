@@ -1,0 +1,88 @@
+# Publicação automática no GitHub Pages.
+#
+# O portão: a suíte e o build têm de estar limpos (o projeto não tem script de
+# lint — o `tsc -b` dentro do build cobre a checagem de tipos). Só então o
+# `dist/` vira artefato e sobe — um teste vermelho para o deploy antes de ele
+# existir.
+#
+# O app usa `createBrowserRouter`, que precisa de um `basename` absoluto, então
+# o build recebe `--base=/<nome-do-repo>/` (via `github.event.repository.name`)
+# e o `App.tsx` lê `import.meta.env.BASE_URL`. Renomear o repositório muda o
+# endereço sozinho; um domínio próprio na raiz exigiria trocar o `--base` por
+# `/`.
+#
+# O smoke de Playwright (`npm run test:e2e`) é à parte e não entra aqui.
+
+name: Deploy no GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Um deploy de cada vez. `cancel-in-progress: false` de propósito: cancelar um
+# deploy no meio deixaria o site publicado num estado parcial.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Testes e build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Node + cache do npm
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Suíte de testes
+        run: npm test
+
+      # `npm run build` já é `tsc -b && vite build`: o erro de tipo derruba o
+      # workflow antes do bundle. O `--` repassa o `--base` para o Vite.
+      - name: Build
+        run: npm run build -- --base=/${{ github.event.repository.name }}/
+
+      # SPA em rotas de caminho (`/frames`, `/crop`, `/textart`): o Pages não
+      # tem rewrite, então um refresh nessas URLs daria 404. O 404.html sendo
+      # uma cópia do index.html devolve o app, e o router resolve a rota.
+      - name: Fallback de SPA (404.html)
+        run: cp dist/index.html dist/404.html
+
+      # `enablement: true` liga o Pages pela API na primeira rodada, em vez de
+      # exigir a visita a `Settings > Pages` antes do primeiro deploy. Sem
+      # isso, a ação falha com "Get Pages site failed / Not Found" enquanto o
+      # site não existir. É idempotente: nas rodadas seguintes não faz nada.
+      - name: Configurar o Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Empacotar o dist/
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: Publicar
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
