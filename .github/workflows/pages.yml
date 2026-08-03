@@ -44,6 +44,13 @@ jobs:
           node-version: '24'
           cache: npm
 
+      # `npm ci` exige o lock em sincronia com o package.json e monta a árvore
+      # ideal para o SO do runner. Um lock gerado com `npm install` por cima de
+      # um node_modules antigo no Windows pode omitir pacotes que o Linux exige
+      # (peers de binários opcionais, como os `@emnapi/*` do rolldown) e o
+      # `npm ci` quebra aqui com "Missing: ... from lock file". A correção é
+      # regerar o lock do zero (`rm -rf node_modules package-lock.json &&
+      # npm install`) e conferir com `npm ci --dry-run --os=linux --cpu=x64`.
       - name: Instalar dependências
         run: npm ci
 
